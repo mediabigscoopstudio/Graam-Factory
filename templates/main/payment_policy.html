@@ -1,0 +1,36 @@
+{% extends "base/_legal_base.html" %}
+
+{% block toc %}
+<li><a href="#methods">Accepted Payment Methods</a></li>
+<li><a href="#security">Payment Security</a></li>
+<li><a href="#confirmation">Order Confirmation & Invoicing</a></li>
+<li><a href="#refunds">Refunds</a></li>
+<li><a href="#failed">Failed / Pending Transactions</a></li>
+<li><a href="#cod">Cash on Delivery Terms</a></li>
+<li><a href="#payouts">Seller Payouts</a></li>
+{% endblock %}
+
+{% block sections %}
+<p><em>This is a first draft for layout and structure purposes only, not final legal copy. A lawyer should review this page before it goes live.</em></p>
+
+<h2 id="methods">1. Accepted Payment Methods</h2>
+<p>Graam Factory accepts UPI, credit/debit cards, netbanking and Cash on Delivery, matching the options shown at checkout.</p>
+
+<h2 id="security">2. Payment Security</h2>
+<p>Online payments are processed via a PCI-DSS compliant payment gateway — <mark>[TODO: confirm gateway — Razorpay/PayU]</mark>. We do not store your full card details on our servers.</p>
+
+<h2 id="confirmation">3. Order Confirmation & Invoicing</h2>
+<p>Once payment is successful, you'll receive an order confirmation with an invoice by email.</p>
+
+<h2 id="refunds">4. Refunds</h2>
+<p>Approved refunds are credited back to your original payment method within <mark>[TODO: confirm X business days]</mark>.</p>
+
+<h2 id="failed">5. Failed / Pending Transactions</h2>
+<p>If a payment fails or stays pending, any amount deducted is typically reversed by your bank within a few business days. Contact support if it doesn't resolve on its own.</p>
+
+<h2 id="cod">6. Cash on Delivery Terms</h2>
+<p>Cash on Delivery orders are paid in cash at the time of delivery. Please have the exact amount ready where possible.</p>
+
+<h2 id="payouts">7. Seller Payouts</h2>
+<p>Sellers are paid out on a regular cycle after an order is marked complete — <mark>[TODO: confirm cycle — weekly/monthly]</mark>.</p>
+{% endblock %}

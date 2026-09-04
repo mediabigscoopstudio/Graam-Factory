@@ -1,0 +1,30 @@
+{% extends "base/base.html" %}
+{% load static %}
+
+{% block title %}{{ page_title }}{% endblock %}
+
+{% block content %}
+<section class="legal-hero">
+  <div class="wrap">
+    <p class="eyebrow-text">Legal</p>
+    <h1>{{ page_title }}</h1>
+    <p class="legal-updated">Last updated: 4 September 2026</p>
+  </div>
+</section>
+
+<section class="wrap legal-body">
+  <div class="legal-toc">
+    <p>On this page</p>
+    <ol>
+      {% block toc %}{% endblock %}
+    </ol>
+  </div>
+
+  {% block sections %}{% endblock %}
+
+  <div class="legal-contact-box">
+    <p><strong>Questions about this policy?</strong></p>
+    <p>Email <a href="mailto:support@graamfactory.com">support@graamfactory.com</a> or call <a href="tel:+919789091524">+91 97890 91524</a>.</p>
+  </div>
+</section>
+{% endblock %}

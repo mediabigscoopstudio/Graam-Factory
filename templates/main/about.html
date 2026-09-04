@@ -1,0 +1,124 @@
+{% extends "base/base.html" %}
+{% load static %}
+
+{% block title %}About / AGE India{% endblock %}
+
+{% block content %}
+<section class="about-hero">
+  <div class="halftone" style="position:absolute;inset:0;"></div>
+  <div class="wrap" style="position:relative;">
+    <div class="eyebrow">
+      <span class="eyebrow-dot"></span>
+      <span class="eyebrow-text">The Force Behind Graam Factory</span>
+    </div>
+    <h1>AGE INDIA. THE MISSION THAT BUILT THIS MARKETPLACE.</h1>
+    <p>Graam Factory exists because AGE India (Association for Gender Equality) has spent years earning the trust of women entrepreneurs across rural and small-town India. Its work in advocacy, financial independence and leadership training is what stands behind every "verified seller" badge on this marketplace — a seller you can trust because AGE India has already stood beside her.</p>
+  </div>
+</section>
+
+<section class="impact">
+  <div class="impact-left grain">
+    <p class="impact-quote-attr">— Vision</p>
+    <p class="impact-quote display">A lasting model of empowerment and a greener Bharat.</p>
+    <div class="impact-sub">
+      <p>AGE India works to build a lasting model of empowerment where women gain dignity and equality at work, at home and in society, through advocacy, education and real economic opportunity while championing sustainable livelihoods and environmental awareness that protect the villages and land this movement is rooted in.</p>
+    </div>
+  </div>
+  <div class="impact-right">
+    <p class="value-title" style="color:#fff;">Mission</p>
+    <div class="legal-body" style="padding:16px 0 0;max-width:none;">
+      <ul>
+        <li>Advance women's human rights and financial independence</li>
+        <li>Promote feminist leadership and gender-equal practices</li>
+        <li>Engage youth in social transformation and elder care</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<section class="section wrap">
+  <div class="section-head">
+    <div>
+      <h2>Founder Spotlight</h2>
+      <p class="section-sub">The story behind AGE India and Big Story Network.</p>
+    </div>
+  </div>
+  <div class="founder-card border shadow" style="background:#fff;padding:32px;">
+    <div class="founder-photo">
+      <img src="{% static 'images/team/Sseema.webp' %}" alt="Sseemaa Gill">
+    </div>
+    <div>
+      <p class="founder-name">Sseema Giill</p>
+      <p class="founder-title">Founder, AGE India</p>
+      <p class="founder-bio">Sseema Giill built her career at the intersection of journalism and development communication, using storytelling as a tool for social change. Raised in a Jaat family, she faced early hardship — including the loss of her father — and stepped up to support her family while still finding her footing. That experience shaped the conviction that carries through her work today: that women's financial independence and dignity aren't favours, they're rights. Through AGE India and Big Story Network, she has spent years building programmes around gender equality, inclusive leadership and economic opportunity for women who are too often overlooked.</p>
+    </div>
+  </div>
+</section>
+
+<section class="section wrap">
+  <div class="section-head">
+    <div>
+      <h2>Achievements</h2>
+      <p class="section-sub">A decade of work, measured in people, not just numbers.</p>
+    </div>
+  </div>
+  <div class="achievement-grid">
+    <div class="achievement-tile">
+      <h3>1,000+ Stories Shared</h3>
+      <p>Amplifying the voices of women overcoming the odds.</p>
+    </div>
+    <div class="achievement-tile">
+      <h3>Industry Collaboration</h3>
+      <p>Partnering with corporates and government bodies on gender-mainstreaming, skilling and entrepreneurship.</p>
+    </div>
+    <div class="achievement-tile">
+      <h3>Community Building</h3>
+      <p>Building elder-support systems and local networks for underrepresented groups.</p>
+    </div>
+    <div class="achievement-tile">
+      <h3>Policy Advocacy</h3>
+      <p>Supporting policy-driven action plans for gender equality and inclusive growth.</p>
+    </div>
+  </div>
+</section>
+
+<section class="section wrap">
+  <div class="section-head">
+    <div>
+      <h2>Graam Factory Founders</h2>
+      <p class="section-sub">The team building the marketplace itself.</p>
+    </div>
+  </div>
+  <div class="founders-strip">
+    <div class="founder-chip">
+      <div class="founder-chip-photo"><img src="{% static 'images/team/Sseema.webp' %}" alt="Sseemaa Gill"></div>
+      <p class="name">Sseema Giill</p>
+    </div>
+    <div class="founder-chip">
+      <div class="founder-chip-photo"><img src="{% static 'images/team/Rashmeet.webp' %}" alt="Rashmeet Chawla"></div>
+      <p class="name">Rashmeet Chawla</p>
+    </div>
+    <div class="founder-chip">
+      <div class="founder-chip-photo"><img src="{% static 'images/team/Minaketan.webp' %}" alt="Minaketan Mishra"></div>
+      <p class="name">Minaketan Mishra</p>
+    </div>
+    <div class="founder-chip">
+      <div class="founder-chip-photo"><img src="{% static 'images/team/Brajesh.webp' %}" alt="Brajesh Mishra"></div>
+      <p class="name">Brajesh Mishra</p>
+    </div>
+  </div>
+</section>
+
+<section class="newsletter">
+  <div class="checker" style="position:absolute;inset:0;opacity:.06;"></div>
+  <div class="wrap newsletter-inner">
+    <div>
+      <h3>Want to sell on Graam Factory?</h3>
+      <p>Every seller on Graam Factory is onboarded and verified through AGE India. Get in touch and we'll walk you through what it takes to bring your products to a national audience.</p>
+    </div>
+    <div>
+      <a href="{% url 'support' %}" class="btn btn-ink border shadow-sm lift press" style="display:inline-block;">Get in Touch</a>
+    </div>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,158 @@
+{% extends "base/base.html" %}
+{% load static %}
+
+{% block content %}
+<section class="hero">
+  <div class="halftone" style="position:absolute;inset:0;"></div>
+  <div class="wrap hero-inner">
+    <div>
+      <div class="eyebrow">
+        <span class="eyebrow-dot"></span>
+        <span class="eyebrow-text">A flagship initiative of AGE India</span>
+      </div>
+
+      <h1>Made by her hands.<br><span class="highlight-line">Delivered to your door.</span></h1>
+
+      <p class="hero-copy">Every jar, weave and craft on Graam Factory carries a name, a village and a story. We connect women entrepreneurs across Bharat's villages and towns directly to your doorstep. No middlemen, no anonymity. Just honest goods, made close to home.</p>
+
+      <div class="hero-ctas">
+        <a href="#shop" class="btn btn-lime border shadow lift press">Shop Now</a>
+        <a href="#impact" class="btn btn-outline border shadow-sm lift press">Meet the Makers</a>
+      </div>
+
+      <div class="hero-tags">
+        <span>Support Local</span><span class="tag-dot"></span>
+        <span>Preserve Traditions</span><span class="tag-dot"></span>
+        <span>Bring Bharat Closer</span>
+      </div>
+    </div>
+
+    <div class="hero-side">
+      <div class="quote-card border shadow grain">
+        <div class="quote-emojis"><span>🫙</span><span>🧣</span><span>🪔</span></div>
+        <p class="quote-text">"TASTES<br>LIKE HOME."</p>
+        <p class="quote-attr">— Riya, picked up her grandmother's pickle recipe from a seller in Bundelkhand</p>
+      </div>
+
+      <div class="stat-card border shadow-pink stamp">
+        <p class="stat-num">Vision</p>
+        <p class="stat-label">1,200+ Women Entrepreneurs Onboarded</p>
+      </div>
+
+      <div class="pill-card border shadow-sm stamp2">
+        <p class="pill-text">28+ States & UTs Reached</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="zigzag"></div>
+
+<section class="value-strip">
+  <div class="wrap" style="padding:0;">
+    <div class="value-grid">
+      <div class="value-item">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2"><path d="M3 9l9-6 9 6v10a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 21V12h6v9"/></svg>
+        <p class="value-title">Rooted in Home</p>
+        <p class="value-desc">The tastes and traditions you grew up with, made by the women who kept them alive.</p>
+      </div>
+      <div class="value-item">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2"><path d="M12 21s-7-6.5-7-11.5A7 7 0 0 1 19 9.5C19 14.5 12 21 12 21z"/><circle cx="12" cy="9.5" r="2.3"/></svg>
+        <p class="value-title">Sourced Across Bharat</p>
+        <p class="value-desc">Every listing is geo-tagged to the village or town it comes from.</p>
+      </div>
+      <div class="value-item">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2"><path d="M3 3h2l2.4 12.4a2 2 0 0 0 2 1.6h7.2a2 2 0 0 0 2-1.6L21 8H6"/><circle cx="9" cy="21" r="1.5"/><circle cx="17" cy="21" r="1.5"/></svg>
+        <p class="value-title">Delivered to You</p>
+        <p class="value-desc">Tracked, timely delivery — anywhere in India, and soon, beyond.</p>
+      </div>
+      <div class="value-item">
+        <svg width="30" height="30" viewBox="0 0 24 24" fill="none" stroke="var(--lime)" stroke-width="2"><path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/></svg>
+        <p class="value-title">Built for Her</p>
+        <p class="value-desc">100% of makers are women entrepreneurs, onboarded and verified by AGE India.</p>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="shop" class="section">
+  <div class="wrap">
+    <div class="section-head">
+      <div>
+        <h2>Shop by Category</h2>
+        <p class="section-sub">Everyday essentials. Timeless traditions.</p>
+      </div>
+      <a href="#" class="view-all">View All Categories →</a>
+    </div>
+
+    <div class="cat-grid">
+      <a href="#products" class="cat-card border lift shadow-sm">
+        <div class="cat-thumb border-thin"><img src="{% static 'images/categories/food.webp' %}" alt="Food"></div>
+        <div><p class="cat-name">Food</p><p class="cat-desc">Flavours from home</p></div>
+      </a>
+      <a href="#products" class="cat-card border lift shadow-sm">
+        <div class="cat-thumb border-thin"><img src="{% static 'images/categories/lifestyle.webp' %}" alt="Lifestyle"></div>
+        <div><p class="cat-name">Lifestyle</p><p class="cat-desc">Everyday, the traditional way</p></div>
+      </a>
+      <a href="#products" class="cat-card border lift shadow-sm">
+        <div class="cat-thumb border-thin"><img src="{% static 'images/categories/craft.webp' %}" alt="Craft"></div>
+        <div><p class="cat-name">Craft</p><p class="cat-desc">Handmade, full of stories</p></div>
+      </a>
+      <a href="#products" class="cat-card border lift shadow-sm">
+        <div class="cat-thumb border-thin"><img src="{% static 'images/categories/accessories.webp' %}" alt="Accessories"></div>
+        <div><p class="cat-name">Accessories</p><p class="cat-desc">Wear your culture</p></div>
+      </a>
+      <a href="#products" class="cat-card border lift shadow-sm">
+        <div class="cat-thumb border-thin"><img src="{% static 'images/categories/regional.webp' %}" alt="Regional Picks"></div>
+        <div><p class="cat-name">Regional Picks</p><p class="cat-desc">The things you miss</p></div>
+      </a>
+    </div>
+  </div>
+</section>
+
+<section id="impact" class="impact">
+  <div class="impact-left grain">
+    <p class="impact-quote-attr">— Ramesh Ji, Farmer, Bundelkhand</p>
+    <p class="impact-quote display">"Our products can now reach every home in India."</p>
+    <div class="impact-sub">
+      <h3>Local Roots.<br>National Reach.</h3>
+      <p>We work directly with women entrepreneurs, farmers, artisans and small businesses under AGE India to bring authentic regional products to a wider audience.</p>
+      <a href="{% url 'about' %}" class="btn btn-lime border shadow-sm lift press" style="display:inline-block;margin-top:20px;color:var(--ink);">Our Impact →</a>
+    </div>
+  </div>
+  <div class="impact-right">
+    <div class="stat-tile-grid">
+      <div class="stat-tile border shadow-sm"><p class="stat-tile-num">1,200+</p><p class="stat-tile-label">Women Entrepreneurs</p></div>
+      <div class="stat-tile border shadow-sm"><p class="stat-tile-num">28+</p><p class="stat-tile-label">States & UTs</p></div>
+      <div class="stat-tile border shadow-sm"><p class="stat-tile-num">12,000+</p><p class="stat-tile-label">Unique Products</p></div>
+      <div class="stat-tile border shadow-sm"><p class="stat-tile-num">No 1</p><p class="stat-tile-label">The Most Loved Indian Brand Globally</p></div>
+    </div>
+    <p class="impact-tagline">Real People. Real Products. Real Bharat.</p>
+  </div>
+</section>
+
+<section id="products" class="section wrap">
+  <div class="section-head">
+    <div>
+      <h2>Featured From Across Bharat</h2>
+      <p class="section-sub">Handpicked with love. Straight from the source.</p>
+    </div>
+    <a href="#" class="view-all">View All →</a>
+  </div>
+  <div id="productGrid" class="product-grid"></div>
+</section>
+
+<section class="newsletter">
+  <div class="checker" style="position:absolute;inset:0;opacity:.06;"></div>
+  <div class="wrap newsletter-inner">
+    <div>
+      <h3>A Brighter Tomorrow.<br>For Every Home.</h3>
+      <p>Get exclusive maker stories, regional drops and early offers — straight to your inbox.</p>
+    </div>
+    <form class="newsletter-form" onsubmit="event.preventDefault(); this.querySelector('button').textContent='Subscribed ✓';">
+      <input type="email" required placeholder="Enter your email">
+      <button type="submit" class="btn btn-ink border shadow-sm lift press">Subscribe →</button>
+    </form>
+  </div>
+</section>
+{% endblock %}

@@ -1,0 +1,36 @@
+{% extends "base/_legal_base.html" %}
+
+{% block toc %}
+<li><a href="#areas">Delivery Areas</a></li>
+<li><a href="#processing">Processing Time</a></li>
+<li><a href="#windows">Estimated Delivery Windows</a></li>
+<li><a href="#charges">Shipping Charges</a></li>
+<li><a href="#tracking">Order Tracking</a></li>
+<li><a href="#delayed">Delayed or Lost Shipments</a></li>
+<li><a href="#failed">Failed Delivery Attempts</a></li>
+{% endblock %}
+
+{% block sections %}
+<p><em>This is a first draft for layout and structure purposes only, not final legal copy. A lawyer should review this page before it goes live.</em></p>
+
+<h2 id="areas">1. Delivery Areas</h2>
+<p>Graam Factory currently delivers across India. International delivery is not yet available — <mark>[TODO: confirm launch timeline]</mark>.</p>
+
+<h2 id="processing">2. Processing Time</h2>
+<p>Orders are processed by the seller within 1–2 business days of being placed, before they're handed off for shipping.</p>
+
+<h2 id="windows">3. Estimated Delivery Windows</h2>
+<p>Standard delivery takes 5–7 business days from the time an order is shipped. This can vary depending on where the seller is based, in keeping with our geo-tagged, village-to-doorstep model.</p>
+
+<h2 id="charges">4. Shipping Charges</h2>
+<p>For the pilot, shipping is a flat ₹49 per order, matching the checkout experience. <mark>[TODO: confirm final shipping logic, e.g. free delivery above a threshold]</mark>.</p>
+
+<h2 id="tracking">5. Order Tracking</h2>
+<p>You'll receive an order confirmation email and SMS with tracking details as soon as your order ships.</p>
+
+<h2 id="delayed">6. Delayed or Lost Shipments</h2>
+<p>If your order is significantly delayed or appears to be lost in transit, contact our support team and we'll follow up with the seller and courier on your behalf.</p>
+
+<h2 id="failed">7. Failed Delivery Attempts</h2>
+<p>If a delivery attempt fails because no one was available to receive it, the courier will typically make further attempts before the order is returned to the seller.</p>
+{% endblock %}
