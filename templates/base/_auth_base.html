@@ -1,0 +1,63 @@
+{% load static %}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>{% block title %}Graam Factory{% endblock %}</title>
+<link rel="icon" type="image/webp" href="{% static 'logos/vector.webp' %}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+  :root { --green:#0B2D1F; --lime:#33FF14; --pink:#FF20AD; --cream:#F3F1E8; --ink:#12140F; }
+  * { box-sizing:border-box; }
+  body {
+    margin:0; min-height:100vh; display:flex; align-items:center; justify-content:center;
+    background:var(--cream); font-family:'Space Grotesk',sans-serif; color:var(--ink);
+    padding:24px;
+  }
+  .auth-card {
+    width:100%; max-width:380px; background:#fff; border:2px solid var(--ink);
+    border-radius:16px; padding:36px 32px; box-shadow:6px 6px 0 var(--ink);
+  }
+  .auth-logo { height:40px; width:auto; display:block; margin:0 auto 24px; }
+  .auth-eyebrow { text-align:center; font-size:13px; letter-spacing:.08em; text-transform:uppercase; opacity:.6; margin:0 0 4px; }
+  .auth-title { text-align:center; font-family:'Archivo Black',sans-serif; font-size:22px; margin:0 0 28px; }
+  .btn-google {
+    width:100%; display:flex; align-items:center; justify-content:center; gap:10px;
+    padding:13px 16px; border:2px solid var(--ink); border-radius:10px; background:#fff;
+    font-family:'Space Grotesk',sans-serif; font-weight:600; font-size:15px; cursor:pointer;
+    text-decoration:none; color:var(--ink); transition:transform .1s;
+  }
+  .btn-google:hover { background:var(--cream); }
+  .btn-google:active { transform:translateY(1px); }
+  .auth-field { margin-bottom:16px; }
+  .auth-field label { display:block; font-size:13px; font-weight:600; margin-bottom:6px; }
+  .auth-field input {
+    width:100%; padding:11px 12px; border:2px solid var(--ink); border-radius:8px;
+    font-family:'Space Grotesk',sans-serif; font-size:14px;
+  }
+  .btn-submit {
+    width:100%; padding:13px 16px; border:2px solid var(--ink); border-radius:10px;
+    background:var(--lime); font-weight:700; font-size:15px; cursor:pointer; margin-top:4px;
+  }
+  .auth-footnote { text-align:center; font-size:12px; opacity:.6; margin-top:22px; line-height:1.5; }
+  .auth-alt { text-align:center; font-size:13px; margin-top:18px; }
+  .auth-alt a { color:var(--ink); font-weight:600; }
+  .auth-errors { background:#FFF0F0; border:1px solid #E0524A; color:#8A2A24; border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:16px; }
+  .auth-info { background:#F0F4FF; border:1px solid #5A7BD6; color:#2A3E8A; border-radius:8px; padding:10px 12px; font-size:13px; margin-bottom:16px; }
+</style>
+{% block extra_css %}{% endblock %}
+</head>
+<body>
+  <div class="auth-card">
+    <img src="{% static 'logos/Logo_Horizontal_Dark.webp' %}" alt="Graam Factory" class="auth-logo">
+    {% if messages %}
+      {% for message in messages %}
+        <div class="{% if message.tags == 'error' %}auth-errors{% else %}auth-info{% endif %}">{{ message }}</div>
+      {% endfor %}
+    {% endif %}
+    {% block content %}{% endblock %}
+  </div>
+</body>
+</html>

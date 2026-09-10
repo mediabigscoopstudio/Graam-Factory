@@ -1,0 +1,8 @@
+{% extends "base/_auth_base.html" %}
+{% block title %}Support Dashboard — Graam Factory{% endblock %}
+{% block content %}
+  <p class="auth-eyebrow">Graam Factory</p>
+  <h1 class="auth-title">Support Dashboard</h1>
+  <p class="auth-footnote">Signed in as {{ user.email }} ({{ user.staff_profile.get_role_display }}). The full support console ships in a later phase.</p>
+  <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="btn-submit">Log out</button></form>
+{% endblock %}

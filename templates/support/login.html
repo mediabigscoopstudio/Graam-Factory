@@ -1,0 +1,21 @@
+{% extends "base/_auth_base.html" %}
+{% block title %}Graam Factory Support{% endblock %}
+{% block content %}
+  <p class="auth-eyebrow">Graam Factory</p>
+  <h1 class="auth-title">Support Console</h1>
+  <form method="post">
+    {% csrf_token %}
+    {% if form.non_field_errors %}
+      <div class="auth-errors">{{ form.non_field_errors|join:" " }}</div>
+    {% endif %}
+    <div class="auth-field">
+      <label for="id_username">Email</label>
+      {{ form.username }}
+    </div>
+    <div class="auth-field">
+      <label for="id_password">Password</label>
+      {{ form.password }}
+    </div>
+    <button type="submit" class="btn-submit">Sign In</button>
+  </form>
+{% endblock %}

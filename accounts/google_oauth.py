@@ -1,0 +1,83 @@
+"""Google OAuth 2.0 Authorization Code flow (hand-rolled: no allauth), so
+that account creation/linking follows the exact Phase 1 spec rules.
+
+Never log tokens or other sensitive identity fields from this module.
+"""
+import os
+import secrets
+
+from google.auth.transport import requests as google_requests
+from google.oauth2 import id_token as google_id_token
+from google_auth_oauthlib.flow import Flow
+
+DEFAULT_SCOPES = ['openid', 'email', 'profile']
+
+
+def _scopes():
+    raw = os.environ.get('GOOGLE_OAUTH_SCOPES')
+    return raw.split() if raw else DEFAULT_SCOPES
+
+
+class GoogleOAuthError(Exception):
+    pass
+
+
+def _client_config():
+    client_id = os.environ.get('GOOGLE_OAUTH_CLIENT_ID')
+    client_secret = os.environ.get('GOOGLE_OAUTH_CLIENT_SECRET')
+    redirect_uri = os.environ.get('GOOGLE_OAUTH_REDIRECT_URI')
+    if not (client_id and client_secret and redirect_uri):
+        raise GoogleOAuthError('Google OAuth is not configured.')
+    return {
+        'web': {
+            'client_id': client_id,
+            'client_secret': client_secret,
+            'auth_uri': 'https://accounts.google.com/o/oauth2/auth',
+            'token_uri': 'https://oauth2.googleapis.com/token',
+            'redirect_uris': [redirect_uri],
+        }
+    }, redirect_uri
+
+
+def build_authorization_url():
+    """Returns (authorization_url, state)."""
+    config, redirect_uri = _client_config()
+    flow = Flow.from_client_config(config, scopes=_scopes(), redirect_uri=redirect_uri)
+    state = secrets.token_urlsafe(32)
+    authorization_url, _ = flow.authorization_url(
+        access_type='online',
+        include_granted_scopes='true',
+        prompt='select_account',
+        state=state,
+    )
+    return authorization_url, state
+
+
+def exchange_code_for_identity(code):
+    """Exchanges an authorization code for the verified Google identity.
+
+    Returns a dict with: sub, email, email_verified, first_name, last_name, picture.
+    """
+    config, redirect_uri = _client_config()
+    flow = Flow.from_client_config(config, scopes=_scopes(), redirect_uri=redirect_uri)
+    try:
+        flow.fetch_token(code=code)
+    except Exception as exc:
+        raise GoogleOAuthError('Could not exchange the authorization code.') from exc
+
+    client_id = config['web']['client_id']
+    try:
+        claims = google_id_token.verify_oauth2_token(
+            flow.credentials.id_token, google_requests.Request(), client_id
+        )
+    except ValueError as exc:
+        raise GoogleOAuthError('Could not verify the Google identity token.') from exc
+
+    return {
+        'sub': claims.get('sub'),
+        'email': claims.get('email'),
+        'email_verified': bool(claims.get('email_verified')),
+        'first_name': claims.get('given_name', ''),
+        'last_name': claims.get('family_name', ''),
+        'picture': claims.get('picture', ''),
+    }

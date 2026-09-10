@@ -1,0 +1,8 @@
+{% extends "base/_auth_base.html" %}
+{% block title %}Seller Onboarding — Graam Factory{% endblock %}
+{% block content %}
+  <p class="auth-eyebrow">Graam Factory</p>
+  <h1 class="auth-title">Let's get you set up</h1>
+  <p class="auth-footnote">Seller onboarding ({{ user.seller_profile.get_onboarding_state_display }}) is coming in the next phase. Hang tight!</p>
+  <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="btn-submit">Log out</button></form>
+{% endblock %}
