@@ -62,6 +62,7 @@ INSTALLED_APPS = [
     'support',
     'master',
     'payments',
+    'orders',
     'audit',
     'catalogue',
     'seller',
