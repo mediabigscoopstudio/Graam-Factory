@@ -1,8 +1,12 @@
-"""Payment services: payout accounts, starting a payment, releasing transfers, refunds.
+"""Payment services: payout accounts, starting a payment, transfer ids, releases, refunds.
 
-Every Razorpay call is made through a gateway object passed in (RazorpayGateway in production,
-FakeGateway in tests). Our own idempotency key is stored before each call so a retry after a crash
-reuses it. Money changes are posted to the ledger in the same transaction as the status change.
+Rules that run through this file:
+- Money actions require is_master_user (accounts.permissions), not a role name. The only exception is the
+  seller's own payout-account request, which checks ownership.
+- Razorpay calls go through a gateway passed in (RazorpayGateway in production, FakeGateway in tests).
+- Creates are looked up before they are made: an order by receipt, a refund or reversal by our notes.
+- No database transaction is held during a Razorpay call. Each action is: read and check, call, record.
+- Refunds are resumable. Progress is saved after each call; a refund is FAILED only if nothing succeeded.
 """
 import uuid
 
@@ -10,15 +14,16 @@ from django.core.exceptions import PermissionDenied, ValidationError
 from django.db import transaction
 from django.utils import timezone
 
+from accounts.permissions import is_master_user
 from audit.services import log_action
 from orders.models import FeeConfig, Order, OrderItem, ReturnRequest, SellerOrder
-from orders.pricing import apportion_refund, spread_proportionally
+from orders.pricing import apportion_refund
 
 from . import ledger
-from .gateway import GatewayError, TransferSpec
-from .models import Payment, Refund, SellerPayoutAccount, Transfer
+from .gateway import GatewayError, TransferSpec, max_transfers_per_order
+from .models import Payment, Refund, RefundLine, SellerPayoutAccount, Transfer
 
-STAFF_ROLES = ('ADMIN', 'SUPER_ADMIN')
+REFUND_HOLDING_STATUSES = (Refund.PENDING_APPROVAL, Refund.PROCESSING, Refund.PROCESSED)
 
 
 def seller_can_receive_payouts(seller):
@@ -28,287 +33,437 @@ def seller_can_receive_payouts(seller):
     ).exists()
 
 
-def _require_staff(actor):
-    if actor is None or actor.staff_role not in STAFF_ROLES:
-        raise PermissionDenied('Only admins can do this.')
+def _require_master(actor):
+    if actor is None or not is_master_user(actor):
+        raise PermissionDenied('Only the master dashboard can do this.')
 
 
 def _gateway_error(error):
     return ValidationError(f'Payment provider error: {error}')
 
 
-# --- start a payment -------------------------------------------------------
+# --- payout accounts -----------------------------------------------------------
+
+def _create_linked_account(seller, *, gateway, details, actor, request=None):
+    """Create the Razorpay linked account. The row is marked REQUESTED before the call; a retry after an
+    unknown outcome refuses, so staff check the Razorpay dashboard instead of creating a duplicate."""
+    with transaction.atomic():
+        account, _ = SellerPayoutAccount.objects.select_for_update().get_or_create(seller=seller)
+        if account.razorpay_account_id:
+            raise ValidationError('This seller already has a payout account.')
+        if account.activation_status == SellerPayoutAccount.REQUESTED:
+            raise ValidationError('A previous attempt may already have created this account. '
+                                  'Check the Razorpay dashboard before retrying.')
+        account.activation_status = SellerPayoutAccount.REQUESTED
+        account.save(update_fields=['activation_status'])
+    try:
+        data = gateway.create_linked_account(**details)
+    except GatewayError as error:
+        raise _gateway_error(error)
+    settlement = details.get('settlement_accounts', [{}])[0]
+    with transaction.atomic():
+        account = SellerPayoutAccount.objects.select_for_update().get(pk=account.pk)
+        account.razorpay_account_id = data['id']
+        account.beneficiary_name = str(settlement.get('beneficiary_name', ''))[:150]
+        account.account_last4 = str(settlement.get('account_number', settlement.get('vpa', '')))[-4:]
+        account.settlement_method = 'UPI' if 'vpa' in settlement else 'BANK'
+        account.save()
+        log_action(actor=actor, action='PAYOUT_ACCOUNT_CREATED', target=account,
+                   after={'activation_status': account.activation_status}, request=request)
+    return account
+
+
+def seller_request_payout_account(seller, *, actor, gateway, details, request=None):
+    """Seller-callable: the seller submits their own payout details. Only the owner may call it."""
+    if actor is None or actor.pk != seller.user_id:
+        raise PermissionDenied('You can only set up your own payout account.')
+    return _create_linked_account(seller, gateway=gateway, details=details, actor=actor, request=request)
+
+
+def master_create_payout_account(seller, *, actor, gateway, details, request=None):
+    """Master-callable: staff create an account on a seller's behalf (for example after an offline check)."""
+    _require_master(actor)
+    return _create_linked_account(seller, gateway=gateway, details=details, actor=actor, request=request)
+
+
+# --- starting a payment ------------------------------------------------------
 
 def start_payment(order, *, gateway):
     """Create the Razorpay order with one held transfer per seller. Safe to call again after a failure."""
     if order.status != Order.PENDING_PAYMENT:
         raise ValidationError('This order is not awaiting payment.')
+    if order.razorpay_order_id:
+        return order.payments.order_by('pk').first()
 
     with transaction.atomic():
         order = Order.objects.select_for_update().get(pk=order.pk)
         if order.razorpay_order_id:
             return order.payments.order_by('pk').first()
-
         seller_orders = list(order.seller_orders.select_related('seller'))
         accounts = {}
         for seller_order in seller_orders:
             account = SellerPayoutAccount.objects.filter(seller=seller_order.seller).first()
-            if account is None or account.activation_status != SellerPayoutAccount.ACTIVATED or not account.razorpay_account_id:
+            if (account is None or account.activation_status != SellerPayoutAccount.ACTIVATED
+                    or not account.razorpay_account_id):
                 raise ValidationError(f'{seller_order.seller} cannot receive payments yet (payout account not active).')
             accounts[seller_order.pk] = account
+        limit = max_transfers_per_order()
+        if (limit is None and len(seller_orders) > 1) or (limit is not None and len(seller_orders) > limit):
+            raise ValidationError('This cart has more sellers than one payment can carry yet. Split the order.')
 
         payment = order.payments.filter(status=Payment.PENDING).order_by('pk').first()
         if payment is None:
-            payment = Payment.objects.create(
-                order=order, razorpay_order_id='', status=Payment.PENDING,
-                amount_paise=order.total_paise, idempotency_key=uuid.uuid4().hex,
-            )
+            payment = Payment.objects.create(order=order, razorpay_order_id='', status=Payment.PENDING,
+                                             amount_paise=order.total_paise, idempotency_key=uuid.uuid4().hex)
         for seller_order in seller_orders:
             Transfer.objects.get_or_create(
                 seller_order=seller_order,
                 defaults={'payout_account': accounts[seller_order.pk],
-                          'amount_paise': seller_order.seller_payable_paise,
-                          'status': Transfer.CREATED},
+                          'amount_paise': seller_order.seller_payable_paise, 'status': Transfer.CREATED},
             )
 
-    specs = [
-        TransferSpec(
-            account_id=accounts[so.pk].razorpay_account_id,
-            amount_paise=so.seller_payable_paise,
-            notes={'seller_order_id': str(so.pk)},
-        )
-        for so in seller_orders
-    ]
+    # Look up first: the receipt is our order number, unique per order.
     try:
-        data = gateway.create_order_with_transfers(
-            amount_paise=order.total_paise, receipt=order.number, transfers=specs,
-            idempotency_key=payment.idempotency_key,
-        )
+        existing = gateway.find_order_by_receipt(order.number)
+        if existing is None:
+            specs = [TransferSpec(account_id=accounts[so.pk].razorpay_account_id,
+                                  amount_paise=so.seller_payable_paise,
+                                  notes={'seller_order_id': str(so.pk)})
+                     for so in seller_orders]
+            existing = gateway.create_order_with_transfers(
+                amount_paise=order.total_paise, receipt=order.number, transfers=specs)
     except GatewayError as error:
         raise _gateway_error(error)
 
     with transaction.atomic():
         order = Order.objects.select_for_update().get(pk=order.pk)
-        order.razorpay_order_id = data['id']
+        order.razorpay_order_id = existing['id']
         order.save(update_fields=['razorpay_order_id'])
-        payment.razorpay_order_id = data['id']
+        payment.razorpay_order_id = existing['id']
         payment.save(update_fields=['razorpay_order_id'])
     return payment
 
 
-# --- payout accounts -------------------------------------------------------
+def ensure_transfer_ids(order, *, gateway):
+    """Attach Razorpay transfer ids from the order's transfers (no database lock during the call).
 
-def create_payout_account(seller, *, gateway, email, phone, legal_name, business_type, settlement, actor):
-    """Create the seller's linked account. Bank or UPI details go to Razorpay only; we keep the ids and a mask."""
-    _require_staff(actor)
-    account, _ = SellerPayoutAccount.objects.get_or_create(seller=seller)
-    if account.razorpay_account_id:
-        raise ValidationError('This seller already has a payout account.')
-    key = f'linked-account:{seller.pk}'
+    Returns True when every transfer of the order has an id.
+    """
+    missing = Transfer.objects.filter(seller_order__order=order, razorpay_transfer_id__isnull=True)
+    if not missing.exists():
+        return True
+    if not order.razorpay_order_id:
+        return False
     try:
-        data = gateway.create_linked_account(
-            email=email, phone=phone, legal_business_name=legal_name, business_type=business_type,
-            settlement=settlement, idempotency_key=key,
-        )
+        rows = gateway.fetch_order_transfers(order.razorpay_order_id)
     except GatewayError as error:
         raise _gateway_error(error)
-    account.razorpay_account_id = data['id']
-    account.activation_status = SellerPayoutAccount.REQUESTED
-    account.beneficiary_name = settlement.get('beneficiary_name', '')[:150]
-    account.account_last4 = str(settlement.get('account_number', ''))[-4:]
-    account.settlement_method = settlement.get('method', '')
-    account.save()
-    log_action(actor=actor, action='PAYOUT_ACCOUNT_CREATED', target=account,
-               after={'activation_status': account.activation_status})
-    return account
-
-
-# --- releasing transfers ---------------------------------------------------
-
-def release_transfer(transfer, *, gateway, actor, reason='', force=False, request=None):
-    """Release a held transfer. Refused before delivery unless master forces it with a reason."""
+    by_seller_order = {(row.get('notes') or {}).get('seller_order_id'): row for row in rows}
     with transaction.atomic():
-        transfer = Transfer.objects.select_for_update().select_related('seller_order').get(pk=transfer.pk)
-        seller_order = transfer.seller_order
-        if transfer.status != Transfer.ON_HOLD:
-            raise ValidationError(f'Only a held transfer can be released (this one is {transfer.status}).')
+        for transfer in Transfer.objects.select_for_update().filter(seller_order__order=order):
+            row = by_seller_order.get(str(transfer.seller_order_id))
+            if row and not transfer.razorpay_transfer_id:
+                transfer.razorpay_transfer_id = row['id']
+                transfer.rzp_status = row.get('status', '')
+                transfer.save(update_fields=['razorpay_transfer_id', 'rzp_status'])
+    return not Transfer.objects.filter(seller_order__order=order, razorpay_transfer_id__isnull=True).exists()
+
+
+# --- releasing a transfer (three steps, no lock during the call) ---------------
+
+def release_transfer(transfer, *, gateway, actor=None, reason='', force=False, request=None):
+    """Release a held transfer: check, call Razorpay, record. Refused before delivery unless forced by master."""
+    if actor is not None:
+        _require_master(actor)
+    if force:
+        _require_master(actor)
+        if not (reason or '').strip():
+            raise ValidationError('A written reason is needed to release before delivery.')
+
+    transfer = Transfer.objects.select_related('seller_order__order').get(pk=transfer.pk)
+    if not transfer.razorpay_transfer_id:
+        if not ensure_transfer_ids(transfer.seller_order.order, gateway=gateway):
+            raise ValidationError('This transfer has no Razorpay id yet. Try again after the payment settles.')
+        transfer.refresh_from_db()
+
+    # Step 1: check (locked briefly, then released before the call).
+    with transaction.atomic():
+        locked = Transfer.objects.select_for_update().select_related('seller_order').get(pk=transfer.pk)
+        if locked.status != Transfer.ON_HOLD:
+            raise ValidationError(f'Only a held transfer can be released (this one is {locked.status}).')
+        seller_order = locked.seller_order
         if seller_order.status == SellerOrder.CANCELLED:
             raise ValidationError('A cancelled seller order cannot be paid out.')
-        if force:
-            _require_staff(actor)
-            if not reason.strip():
-                raise ValidationError('A written reason is needed to release before delivery.')
-        elif seller_order.status != SellerOrder.DELIVERED:
+        if not force and seller_order.status != SellerOrder.DELIVERED:
             raise ValidationError('The payout is held until this seller order is delivered.')
-        if not transfer.razorpay_transfer_id:
-            raise ValidationError('This transfer has no Razorpay id yet. Wait for the payment to settle.')
 
-        try:
-            gateway.release_transfer(transfer.razorpay_transfer_id)
-        except GatewayError as error:
-            raise _gateway_error(error)
+    # Step 2: Razorpay call. No lock held.
+    try:
+        gateway.release_transfer(transfer.razorpay_transfer_id)
+    except GatewayError as error:
+        raise _gateway_error(error)
 
-        transfer.status = Transfer.RELEASED
-        transfer.released_at = timezone.now()
-        transfer.save(update_fields=['status', 'released_at'])
-        ledger.post_release(seller_order)
-        log_action(
-            actor=actor, action='TRANSFER_RELEASED', target=transfer,
-            before={'status': Transfer.ON_HOLD}, after={'status': Transfer.RELEASED, 'forced': force},
-            note=reason, request=request,
-        )
-        return transfer
+    # Step 3: record. Released money is the transfer amount less what was reversed while held.
+    with transaction.atomic():
+        locked = Transfer.objects.select_for_update().select_related('seller_order').get(pk=transfer.pk)
+        if locked.status != Transfer.ON_HOLD:
+            return locked  # another request recorded it first
+        locked.status = Transfer.RELEASED
+        locked.released_at = timezone.now()
+        locked.save(update_fields=['status', 'released_at'])
+        amount = locked.amount_paise - locked.amount_reversed_paise
+        ledger.post_release(locked.seller_order, amount_paise=amount)
+        log_action(actor=actor, action='TRANSFER_RELEASED', target=locked,
+                   before={'status': Transfer.ON_HOLD},
+                   after={'status': Transfer.RELEASED, 'amount_paise': amount, 'forced': force},
+                   note=reason, request=request)
+        return locked
 
 
-# --- refunds ---------------------------------------------------------------
-
-REFUND_COUNTING = (Refund.PENDING_APPROVAL, Refund.APPROVED, Refund.PROCESSING, Refund.PROCESSED)
-
+# --- refunds --------------------------------------------------------------------
 
 def _order_cash_remaining(order):
-    """What the customer can still be refunded: the order total less refunds already made or pending."""
-    done = sum(r.amount_paise for r in order.refunds.filter(status__in=REFUND_COUNTING))
+    """What the customer can still be refunded: the order total less refunds made or pending."""
+    done = sum(r.amount_paise for r in order.refunds.filter(status__in=REFUND_HOLDING_STATUSES))
     return order.total_paise - done
 
 
 def _line_remaining(item):
-    """Remaining cash on a line, in the components the refund reverses: payable + commission - discount."""
+    """Remaining (payable, commission, discount, cash) on a line, in the components a refund reverses."""
     payable = item.payable_paise - item.reversed_payable_paise
     commission = item.commission_paise - item.reversed_commission_paise
     discount = item.platform_discount_paise - item.reversed_discount_paise
     return payable, commission, discount, payable + commission - discount
 
 
-def request_refund(order, *, amount_paise, reason_code, note, requested_by, seller_order=None, return_request=None):
-    if amount_paise <= 0:
-        raise ValidationError('The refund amount must be more than zero.')
+def _line_amount(item, quantity):
+    """Money for `quantity` units of a line. The last units of a line take all of its remaining cash."""
+    remaining_quantity = item.quantity - item.refunded_quantity
+    if quantity < 1 or quantity > remaining_quantity:
+        raise ValidationError(f'Only {remaining_quantity} unit(s) of {item.product_title} can still be refunded.')
+    cash = _line_remaining(item)[3]
+    if quantity == remaining_quantity:
+        return cash
+    return cash * quantity // remaining_quantity
+
+
+def request_refund(order, *, lines, reason_code, note, requested_by):
+    """Create a PENDING_APPROVAL refund from explicit lines: [(order_item, quantity), ...]. Master only."""
+    _require_master(requested_by)
     if reason_code not in dict(ReturnRequest.REASON_CODES):
         raise ValidationError('Choose a reason for the refund.')
+    if not lines:
+        raise ValidationError('Choose the items and quantities to refund.')
     payment = order.payments.filter(status=Payment.CAPTURED).order_by('pk').first()
     if payment is None:
         raise ValidationError('This order has no captured payment to refund.')
-    if seller_order is not None:
-        scope = [item for item in OrderItem.objects.filter(seller_order=seller_order)]
-        available = sum(_line_remaining(i)[3] for i in scope)
-        if amount_paise > available:
-            raise ValidationError(f'Only {available} paise can still be refunded for this seller.')
+
+    seen = set()
+    priced = []
+    for item, quantity in lines:
+        if item.seller_order.order_id != order.pk:
+            raise ValidationError('An item does not belong to this order.')
+        if item.pk in seen:
+            raise ValidationError('Each item can appear once per refund.')
+        seen.add(item.pk)
+        priced.append((item, int(quantity), _line_amount(item, int(quantity))))
+    amount = sum(p[2] for p in priced)
+    if amount <= 0:
+        raise ValidationError('The refund amount must be more than zero.')
     remaining = _order_cash_remaining(order)
-    if amount_paise > remaining:
+    if amount > remaining:
         raise ValidationError(f'Only {remaining} paise can still be refunded on this order.')
+
     refund = Refund.objects.create(
-        order=order, seller_order=seller_order, payment=payment, return_request=return_request,
-        amount_paise=amount_paise, reason_code=reason_code, note=note,
-        status=Refund.PENDING_APPROVAL, initiated_by=requested_by, idempotency_key=uuid.uuid4().hex,
+        order=order, payment=payment, amount_paise=amount, reason_code=reason_code, note=note,
+        status=Refund.PENDING_APPROVAL, initiated_by=requested_by,
     )
+    for item, quantity, line_amount in priced:
+        RefundLine.objects.create(refund=refund, order_item=item, quantity=quantity, amount_paise=line_amount)
     log_action(actor=requested_by, action='REFUND_REQUESTED', target=refund,
-               after={'amount_paise': amount_paise, 'reason_code': reason_code})
+               after={'amount_paise': amount, 'reason_code': reason_code, 'lines': len(priced)})
     return refund
 
 
-def _distribute(amount, items):
-    """Spread a refund over lines in proportion to each line's remaining cash (largest remainder)."""
-    weights = [_line_remaining(item)[3] for item in items]
-    return spread_proportionally(amount, weights)
+def create_unallocated_refund(payment, *, note, reason_code='OTHER', initiated_by=None):
+    """A late, extra or mismatched payment: refund it in full, with no order lines. Staff approve it."""
+    refund = Refund.objects.create(
+        order=payment.order, payment=payment, amount_paise=payment.amount_paise, reason_code=reason_code,
+        note=note, status=Refund.PENDING_APPROVAL, unallocated=True, initiated_by=initiated_by,
+    )
+    log_action(actor=initiated_by, action='REFUND_REQUESTED', target=refund,
+               after={'amount_paise': refund.amount_paise, 'unallocated': True}, note=note)
+    return refund
 
 
-def approve_refund(refund, *, approved_by, gateway, confirm_amount_paise=None, request=None):
-    """Approve and execute a refund in three steps, so no database transaction is open during HTTP calls.
+def _ensure_one_processing(order, refund):
+    if Refund.objects.filter(order=order, status=Refund.PROCESSING).exclude(pk=refund.pk).exists():
+        raise ValidationError('Another refund on this order is still being processed. Wait for it to finish.')
 
-    1. Lock and validate, mark PROCESSING, and work out how the amount splits over lines and sellers.
-    2. Call the gateway (reverse each seller's share, then refund the payment). On failure, mark FAILED.
-    3. Post the ledger and update the lines and transfers.
-    Above the confirm threshold the approver must retype the amount.
-    """
-    _require_staff(approved_by)
 
-    # Step 1: validate and plan.
+def approve_refund(refund, *, approved_by, gateway, confirm_amount_paise=None):
+    """Approve and execute a refund. Master only. Above the threshold the amount must be typed again."""
+    _require_master(approved_by)
+    refund = Refund.objects.select_related('order', 'payment').get(pk=refund.pk)
+    if refund.status != Refund.PENDING_APPROVAL:
+        raise ValidationError(f'This refund is {refund.status} and cannot be approved.')
+    config = FeeConfig.current(timezone.now())
+    if refund.amount_paise >= config.refund_confirm_threshold_paise and confirm_amount_paise != refund.amount_paise:
+        raise ValidationError('Type the refund amount again to confirm it.')
+    if not refund.unallocated and not refund.lines.exists():
+        raise ValidationError('This refund has no lines to refund against. Staff must review it.')
+    if not refund.unallocated:
+        # Attach transfer ids first (a read from Razorpay, no lock held).
+        if not ensure_transfer_ids(refund.order, gateway=gateway):
+            raise ValidationError('A seller transfer has no Razorpay id yet. Try again after the payment settles.')
+
+    # Step 1: lock, re-price from the current lines, and mark PROCESSING.
     with transaction.atomic():
-        refund = Refund.objects.select_for_update(of=('self',)).select_related('order', 'payment', 'seller_order').get(pk=refund.pk)
+        refund = Refund.objects.select_for_update(of=('self',)).select_related('order', 'payment').get(pk=refund.pk)
         if refund.status != Refund.PENDING_APPROVAL:
             raise ValidationError(f'This refund is {refund.status} and cannot be approved.')
-        config = FeeConfig.current(timezone.now())
-        if refund.amount_paise >= config.refund_confirm_threshold_paise and confirm_amount_paise != refund.amount_paise:
-            raise ValidationError('Type the refund amount again to confirm it.')
-        # _order_cash_remaining counts this refund too; a negative value means other refunds used up the total.
-        if _order_cash_remaining(refund.order) < 0:
-            raise ValidationError('The order no longer has enough left to refund this amount.')
-
-        items = list(OrderItem.objects.filter(seller_order__order=refund.order)
-                     .select_related('seller_order').order_by('seller_order__seller_id', 'pk'))
-        if refund.seller_order_id is not None:
-            items = [i for i in items if i.seller_order_id == refund.seller_order_id]
-        shares = _distribute(refund.amount_paise, items)
-        if sum(shares) != refund.amount_paise:
-            raise ValidationError('The refund cannot be split across the order lines.')
-
-        plan = []
-        reversed_by_seller = {}
-        for item, share in zip(items, shares):
-            if share == 0:
-                continue
-            payable, commission, discount, _cash = _line_remaining(item)
-            parts = apportion_refund(share, payable_remaining=payable, commission_remaining=commission,
-                                     discount_remaining=discount)
-            plan.append((item, share, parts))
-            reversed_by_seller[item.seller_order_id] = reversed_by_seller.get(item.seller_order_id, 0) + parts.seller_reversal
-        # A full refund of the order's remaining cash uses Razorpay's reverse_all instead of per-seller reversals.
-        covers_everything = (refund.seller_order_id is None
-                             and refund.amount_paise == sum(_line_remaining(i)[3] for i in items))
-        transfers = {t.seller_order_id: t for t in Transfer.objects.filter(seller_order_id__in=reversed_by_seller)}
-
+        _ensure_one_processing(refund.order, refund)
+        if not refund.unallocated:
+            list(OrderItem.objects.select_for_update().filter(seller_order__order=refund.order))
+            list(Transfer.objects.select_for_update().filter(seller_order__order=refund.order))
+            total = 0
+            for line in refund.lines.select_related('order_item__seller_order'):
+                item = line.order_item
+                amount = _line_amount(item, line.quantity)
+                total += amount
+                payable, commission, discount, _cash = _line_remaining(item)
+                parts = apportion_refund(amount, payable_remaining=payable, commission_remaining=commission,
+                                         discount_remaining=discount)
+                line.amount_paise = amount
+                line.seller_reversal_paise = parts.seller_reversal
+                line.commission_reversal_paise = parts.commission_reversal
+                line.discount_reversal_paise = parts.discount_reversal
+                line.save()
+            if total != refund.amount_paise:
+                raise ValidationError('The prices changed since this refund was requested. Request it again.')
+            for seller_order_id in set(refund.lines.values_list('order_item__seller_order_id', flat=True)):
+                transfer = Transfer.objects.filter(seller_order_id=seller_order_id).first()
+                if transfer is None or not transfer.razorpay_transfer_id:
+                    raise ValidationError('A seller transfer has no Razorpay id yet. Try again after the payment settles.')
         refund.status = Refund.PROCESSING
         refund.approved_by = approved_by
-        refund.save(update_fields=['status', 'approved_by'])
+        refund.last_error = ''
+        refund.save(update_fields=['status', 'approved_by', 'last_error'])
 
-    # Step 2: Razorpay calls. No transaction is open here.
+    return _execute(refund.pk, gateway=gateway, first_attempt=True)
+
+
+def resume_refund(refund, *, gateway, actor=None):
+    """Continue a PROCESSING refund from where it stopped. Idempotent: lookups happen before each create."""
+    if actor is not None:
+        _require_master(actor)
+    refund = Refund.objects.get(pk=refund.pk)
+    if refund.status != Refund.PROCESSING:
+        raise ValidationError(f'Only a processing refund can be resumed (this one is {refund.status}).')
+    if not refund.unallocated and not ensure_transfer_ids(refund.order, gateway=gateway):
+        raise ValidationError('A seller transfer has no Razorpay id yet.')
+    return _execute(refund.pk, gateway=gateway, first_attempt=False)
+
+
+def _required_steps(refund):
+    if refund.unallocated:
+        return {'refund'}
+    sellers = set(refund.lines.filter(seller_reversal_paise__gt=0)
+                  .values_list('order_item__seller_order_id', flat=True))
+    return {f'reversal:{sid}' for sid in sellers} | {'refund'}
+
+
+def _execute(refund_id, *, gateway, first_attempt):
+    """Steps 2 and 3. Razorpay calls first (no lock), each one's id saved as it succeeds, then the ledger."""
+    refund = Refund.objects.select_related('payment').get(pk=refund_id)
+    progress = dict(refund.progress or {})
     try:
-        if covers_everything:
-            gateway.refund_payment(refund.payment.razorpay_payment_id, refund.amount_paise, reverse_all=True,
-                                   idempotency_key=refund.idempotency_key)
-        else:
-            for seller_order_id, amount in reversed_by_seller.items():
-                if amount == 0:
+        if not refund.unallocated:
+            by_seller = {}
+            for line in refund.lines.select_related('order_item__seller_order'):
+                sid = line.order_item.seller_order_id
+                by_seller[sid] = by_seller.get(sid, 0) + line.seller_reversal_paise
+            for sid, amount in by_seller.items():
+                key = f'reversal:{sid}'
+                if amount == 0 or key in progress:
                     continue
-                transfer = transfers.get(seller_order_id)
-                if transfer is None or not transfer.razorpay_transfer_id:
-                    raise ValidationError('A seller transfer has no Razorpay id yet. Refund later.')
-                gateway.reverse_transfer(transfer.razorpay_transfer_id, amount,
-                                         idempotency_key=f'{refund.idempotency_key}:{seller_order_id}')
-            gateway.refund_payment(refund.payment.razorpay_payment_id, refund.amount_paise, reverse_all=False,
-                                   idempotency_key=refund.idempotency_key)
+                transfer = Transfer.objects.get(seller_order_id=sid)
+                note = f'{refund.pk}:{sid}'
+                found = gateway.find_reversal_by_note(transfer.razorpay_transfer_id, note)
+                if found is None:
+                    found = gateway.create_reversal(transfer.razorpay_transfer_id, amount, note=note)
+                progress[key] = found['id']
+                Refund.objects.filter(pk=refund.pk).update(progress=progress)
+        if 'refund' not in progress:
+            found = gateway.find_refund_by_note(refund.payment.razorpay_payment_id, str(refund.pk))
+            if found is None:
+                found = gateway.create_refund(refund.payment.razorpay_payment_id, refund.amount_paise,
+                                              note=str(refund.pk))
+            progress['refund'] = found['id']
+            Refund.objects.filter(pk=refund.pk).update(
+                progress=progress, razorpay_refund_id=found['id'], rzp_status=found.get('status', ''))
     except GatewayError as error:
-        Refund.objects.filter(pk=refund.pk).update(status=Refund.FAILED)
-        raise _gateway_error(error)
+        message = str(error)
+        if first_attempt and not progress:
+            Refund.objects.filter(pk=refund.pk).update(status=Refund.FAILED, last_error=message)
+        else:
+            Refund.objects.filter(pk=refund.pk).update(last_error=message, progress=progress)
+        raise ValidationError(f'Payment provider error: {message}')
+    except ValidationError as error:
+        Refund.objects.filter(pk=refund.pk).update(last_error=' '.join(error.messages), progress=progress)
+        raise
 
-    # Step 3: record the money movement.
+    return _record(refund.pk, progress)
+
+
+def _record(refund_id, progress):
+    """Step 3: post the ledger and update lines and transfers, once, under lock."""
     with transaction.atomic():
-        refund = Refund.objects.select_for_update(of=('self',)).get(pk=refund.pk)
-        for item, share, parts in plan:
-            transfer = Transfer.objects.filter(seller_order_id=item.seller_order_id).first()
-            released = transfer is not None and transfer.status == Transfer.RELEASED
-            ledger.post_refund_components(
-                refund.order, refund_paise=share, seller_reversal_paise=parts.seller_reversal,
-                commission_reversal_paise=parts.commission_reversal,
-                discount_reversal_paise=parts.discount_reversal, released=released,
-                seller_order=item.seller_order, ref_id=refund.pk,
-            )
-            item.reversed_payable_paise += parts.seller_reversal
-            item.reversed_commission_paise += parts.commission_reversal
-            item.reversed_discount_paise += parts.discount_reversal
-            item.refunded_paise += share
-            item.save(update_fields=['reversed_payable_paise', 'reversed_commission_paise',
-                                     'reversed_discount_paise', 'refunded_paise'])
-            if transfer is not None and parts.seller_reversal:
-                transfer.amount_reversed_paise += parts.seller_reversal
-                transfer.status = (Transfer.REVERSED if transfer.amount_reversed_paise == transfer.amount_paise
-                                   else Transfer.PARTIALLY_REVERSED)
-                transfer.save(update_fields=['amount_reversed_paise', 'status'])
+        refund = Refund.objects.select_for_update(of=('self',)).select_related('order', 'payment').get(pk=refund_id)
+        if refund.ledger_posted:
+            return refund
+        if not _required_steps(refund).issubset(progress):
+            return refund  # some calls are still outstanding; a resume will finish this
 
-        seller_reversal_total = sum(reversed_by_seller.values())
-        refund.reverse_transfer_paise = seller_reversal_total
-        refund.save(update_fields=['reverse_transfer_paise'])
-        log_action(actor=approved_by, action='REFUND_EXECUTED', target=refund,
-                   after={'amount_paise': refund.amount_paise, 'reverse_transfer_paise': seller_reversal_total,
-                          'full_order': covers_everything},
-                   request=request)
-    return refund
+        if refund.unallocated:
+            ledger.post_capture(refund.order, amount_paise=refund.amount_paise)
+            ledger.post_plain_refund(refund.order, refund.amount_paise, ref_id=refund.pk)
+        else:
+            list(OrderItem.objects.select_for_update().filter(seller_order__order=refund.order))
+            list(Transfer.objects.select_for_update().filter(seller_order__order=refund.order))
+            total_seller_reversal = 0
+            for line in refund.lines.select_related('order_item__seller_order'):
+                item = line.order_item
+                transfer = Transfer.objects.filter(seller_order_id=item.seller_order_id).first()
+                released = transfer is not None and transfer.status == Transfer.RELEASED
+                ledger.post_refund_components(
+                    refund.order, refund_paise=line.amount_paise,
+                    seller_reversal_paise=line.seller_reversal_paise,
+                    commission_reversal_paise=line.commission_reversal_paise,
+                    discount_reversal_paise=line.discount_reversal_paise,
+                    released=released, seller_order=item.seller_order, ref_id=refund.pk,
+                )
+                item.reversed_payable_paise += line.seller_reversal_paise
+                item.reversed_commission_paise += line.commission_reversal_paise
+                item.reversed_discount_paise += line.discount_reversal_paise
+                item.refunded_paise += line.amount_paise
+                item.refunded_quantity += line.quantity
+                item.save()
+                if transfer is not None and line.seller_reversal_paise:
+                    # Reversals are tracked by amount. Status only moves to REVERSED when a held transfer is
+                    # fully reversed; a partial reversal leaves the transfer ON_HOLD (or RELEASED) as it was.
+                    transfer.amount_reversed_paise += line.seller_reversal_paise
+                    if transfer.status == Transfer.ON_HOLD and transfer.amount_reversed_paise == transfer.amount_paise:
+                        transfer.status = Transfer.REVERSED
+                    transfer.save(update_fields=['amount_reversed_paise', 'status'])
+                total_seller_reversal += line.seller_reversal_paise
+            refund.reverse_transfer_paise = total_seller_reversal
+
+        refund.status = Refund.PROCESSED
+        refund.ledger_posted = True
+        refund.save(update_fields=['status', 'ledger_posted', 'reverse_transfer_paise'])
+        log_action(actor=refund.approved_by, action='REFUND_EXECUTED', target=refund,
+                   after={'amount_paise': refund.amount_paise,
+                          'reverse_transfer_paise': refund.reverse_transfer_paise,
+                          'razorpay_refund_id': refund.razorpay_refund_id})
+        return refund

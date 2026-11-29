@@ -1,36 +1,36 @@
-"""Razorpay webhooks. Verified, stored by event id, processed once, and safe to retry.
+"""Razorpay webhooks: verify, store by event id, process once, record every outcome.
 
-A failed event is stored as FAILED with its error and the view returns 500, so Razorpay retries.
-`retry_failed_webhooks` re-runs the same handler later (for example when a transfer event arrived
-before the payment event it depends on).
+Outcomes:
+- PROCESSED: handled.
+- IGNORED: a duplicate, or an event type we do not act on.
+- NEEDS_REVIEW: the event is valid but a person must decide (a late, extra or mismatched payment,
+  or an order that is already settled). The payment is recorded and a full refund waits for approval.
+  The view returns 200. Retrying cannot fix these, so they are never retried.
+- FAILED: something we are waiting on has not arrived yet (for example a transfer event before the
+  payment event). The view returns 500 so Razorpay retries, and retry_failed_webhooks re-runs it.
+
+Transfer events never move a held transfer out of ON_HOLD. Our own actions and failed or reversed events
+drive transfer status. The raw Razorpay status is stored for display and reconciliation.
 """
 import datetime
 import hashlib
 import json
 
-from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
 from audit.services import log_action
 from orders import stock
 from orders.models import FeeConfig, Order, SellerOrder
+from payments.gateway import verify_webhook_signature
 
 from . import ledger
 from .models import Payment, Refund, SellerPayoutAccount, Transfer, WebhookEvent
-
-TRANSFER_STATUS = {
-    'created': Transfer.CREATED,
-    'pending': Transfer.CREATED,
-    'processed': Transfer.PROCESSED,
-    'failed': Transfer.FAILED,
-    'partially_reversed': Transfer.PARTIALLY_REVERSED,
-    'reversed': Transfer.REVERSED,
-}
+from .services import create_unallocated_refund
 
 
 class WaitingForRelatedEvent(LookupError):
-    """The event refers to something we have not seen yet. It stays FAILED and is retried."""
+    """The event refers to something not yet recorded. A retry can fix it, so the view returns 500."""
 
 
 def _entity(payload, *path):
@@ -40,23 +40,45 @@ def _entity(payload, *path):
     return node.get('entity', {}) if isinstance(node, dict) else {}
 
 
+def _record_late_payment(order, payment_entity, amount, reason):
+    """A payment we cannot allocate to lines: record it, and ask for a full refund to be approved."""
+    payment_id = payment_entity.get('id') or None
+    payment = Payment.objects.create(
+        order=order, razorpay_order_id=order.razorpay_order_id or '', razorpay_payment_id=payment_id,
+        status=Payment.CAPTURED, amount_paise=amount, method=str(payment_entity.get('method', ''))[:20],
+        captured_at=timezone.now(),
+    )
+    create_unallocated_refund(payment, note=reason)
+    log_action(actor=None, action='PAYMENT_NEEDS_REVIEW', target=order,
+               after={'payment_id': payment_id or '', 'amount_paise': amount}, note=reason)
+    return WebhookEvent.NEEDS_REVIEW, reason
+
+
 def _mark_paid(order, payment_entity):
+    payment_id = payment_entity.get('id')
+    amount = int(payment_entity.get('amount', order.total_paise))
+    if payment_id and Payment.objects.filter(razorpay_payment_id=payment_id).exists():
+        return WebhookEvent.IGNORED, 'payment already recorded'
     if order.status == Order.PAID:
-        return WebhookEvent.IGNORED
+        return _record_late_payment(order, payment_entity, amount, 'A second payment arrived for a paid order.')
     if order.status != Order.PENDING_PAYMENT:
-        raise ValidationError(f'Payment received for an order that is {order.status}. Staff must review it.')
-    if payment_entity and int(payment_entity.get('amount', order.total_paise)) != order.total_paise:
-        raise ValidationError('The captured amount does not match the order total.')
+        return _record_late_payment(order, payment_entity, amount,
+                                    f'Payment arrived after the order was {order.status}.')
+    if amount != order.total_paise:
+        return _record_late_payment(order, payment_entity, amount,
+                                    'The captured amount does not match the order total.')
 
     now = timezone.now()
     config = FeeConfig.current(now)
-    payment = order.payments.filter(status=Payment.PENDING).order_by('pk').first() or order.payments.order_by('pk').first()
-    if payment is not None:
-        payment.status = Payment.CAPTURED
-        payment.razorpay_payment_id = payment_entity.get('id', payment.razorpay_payment_id) or None
-        payment.method = payment_entity.get('method', '')[:20]
-        payment.captured_at = now
-        payment.save()
+    payment = order.payments.filter(status=Payment.PENDING).order_by('pk').first()
+    if payment is None:
+        payment = Payment.objects.create(order=order, razorpay_order_id=order.razorpay_order_id or '',
+                                         status=Payment.PENDING, amount_paise=order.total_paise)
+    payment.status = Payment.CAPTURED
+    payment.razorpay_payment_id = payment_id or None
+    payment.method = str(payment_entity.get('method', ''))[:20]
+    payment.captured_at = now
+    payment.save()
 
     order.status = Order.PAID
     order.paid_at = now
@@ -73,15 +95,15 @@ def _mark_paid(order, payment_entity):
         ledger.post_allocation(seller_order)
     ledger.post_shipping_allocation(order)
     log_action(actor=None, action='ORDER_PAID', target=order,
-               after={'total_paise': order.total_paise, 'payment_id': payment_entity.get('id', '')})
-    return WebhookEvent.PROCESSED
+               after={'total_paise': order.total_paise, 'payment_id': payment_id or ''})
+    return WebhookEvent.PROCESSED, ''
 
 
 def _on_payment_captured(payload):
     payment_entity = _entity(payload, 'payment')
     order = Order.objects.select_for_update().filter(razorpay_order_id=payment_entity.get('order_id')).first()
     if order is None:
-        raise WaitingForRelatedEvent('Payment for an order we have not seen yet.')
+        raise WaitingForRelatedEvent('Payment for an order we have not recorded yet.')
     return _mark_paid(order, payment_entity)
 
 
@@ -89,7 +111,7 @@ def _on_order_paid(payload):
     order_entity = _entity(payload, 'order')
     order = Order.objects.select_for_update().filter(razorpay_order_id=order_entity.get('id')).first()
     if order is None:
-        raise WaitingForRelatedEvent('Order paid for an order we have not seen yet.')
+        raise WaitingForRelatedEvent('Order paid for an order we have not recorded yet.')
     return _mark_paid(order, _entity(payload, 'payment'))
 
 
@@ -102,13 +124,14 @@ def _on_payment_failed(payload):
         payment.failure_code = (payment_entity.get('error_code') or '')[:60]
         payment.failure_description = (payment_entity.get('error_description') or '')[:300]
         payment.save()
-    return WebhookEvent.PROCESSED
+    return WebhookEvent.PROCESSED, ''
 
 
-def _on_transfer(payload):
+def _on_transfer(payload, event_type):
     entity = _entity(payload, 'transfer')
     seller_order_id = (entity.get('notes') or {}).get('seller_order_id')
-    transfer = Transfer.objects.select_for_update().filter(seller_order_id=seller_order_id).first() if seller_order_id else None
+    transfer = (Transfer.objects.select_for_update().select_related('seller_order__order')
+                .filter(seller_order_id=seller_order_id).first()) if seller_order_id else None
     if transfer is None:
         raise WaitingForRelatedEvent('Transfer for a seller order we have not linked yet.')
     if transfer.seller_order.order.status != Order.PAID:
@@ -116,26 +139,24 @@ def _on_transfer(payload):
     transfer.razorpay_transfer_id = entity.get('id') or transfer.razorpay_transfer_id
     transfer.rzp_status = entity.get('status', '')
     transfer.rzp_settlement_status = entity.get('settlement_status', '')
-    mapped = TRANSFER_STATUS.get(entity.get('status', ''))
-    if mapped is not None and mapped != Transfer.CREATED:  # 'created' never moves a transfer backwards
-        transfer.status = mapped
-    transfer.amount_reversed_paise = max(transfer.amount_reversed_paise, int(entity.get('amount_reversed', 0)))
+    if event_type == 'transfer.failed' and transfer.status != Transfer.REVERSED:
+        transfer.status = Transfer.FAILED
     transfer.save()
-    return WebhookEvent.PROCESSED
+    return WebhookEvent.PROCESSED, ''
 
 
 def _on_refund(payload):
     entity = _entity(payload, 'refund')
-    refund = Refund.objects.select_for_update().filter(razorpay_refund_id=entity.get('id')).first()
+    notes_id = (entity.get('notes') or {}).get('gf_refund_id')
+    refund = Refund.objects.filter(razorpay_refund_id=entity.get('id')).first()
+    if refund is None and notes_id:
+        refund = Refund.objects.filter(pk=notes_id).first()
     if refund is None:
         raise WaitingForRelatedEvent('Refund we have not recorded yet.')
-    event = payload.get('event', '')
-    if event == 'refund.processed':
-        refund.status = Refund.PROCESSED
-    elif event == 'refund.created' and refund.status == Refund.APPROVED:
-        refund.status = Refund.PROCESSING
-    refund.save(update_fields=['status'])
-    return WebhookEvent.PROCESSED
+    refund.razorpay_refund_id = refund.razorpay_refund_id or entity.get('id')
+    refund.rzp_status = entity.get('status', '')
+    refund.save(update_fields=['razorpay_refund_id', 'rzp_status'])
+    return WebhookEvent.PROCESSED, ''
 
 
 def _on_route_product(payload, event_type):
@@ -144,39 +165,37 @@ def _on_route_product(payload, event_type):
     account = SellerPayoutAccount.objects.filter(razorpay_account_id=account_id).first()
     if account is None:
         raise WaitingForRelatedEvent('Linked account we have not recorded yet.')
-    mapping = {
+    account.activation_status = {
         'product.route.activated': SellerPayoutAccount.ACTIVATED,
         'product.route.needs_clarification': SellerPayoutAccount.NEEDS_CLARIFICATION,
         'product.route.under_review': SellerPayoutAccount.UNDER_REVIEW,
-    }
-    account.activation_status = mapping[event_type]
+    }[event_type]
     if event_type == 'product.route.needs_clarification':
         account.needs_clarification_reason = str(entity.get('requirements', ''))[:2000]
     if event_type == 'product.route.activated':
         account.activated_at = timezone.now()
     account.save()
-    return WebhookEvent.PROCESSED
+    return WebhookEvent.PROCESSED, ''
 
 
-HANDLERS = {
-    'payment.captured': _on_payment_captured,
-    'order.paid': _on_order_paid,
-    'payment.failed': _on_payment_failed,
-    'transfer.processed': _on_transfer,
-    'transfer.failed': _on_transfer,
-    'transfer.reversed': _on_transfer,
-    'refund.created': _on_refund,
-    'refund.processed': _on_refund,
-}
+ROUTE_EVENTS = ('product.route.activated', 'product.route.needs_clarification', 'product.route.under_review')
 
 
 def dispatch(event_type, payload):
-    handler = HANDLERS.get(event_type)
-    if handler is not None:
-        return handler(payload)
-    if event_type in ('product.route.activated', 'product.route.needs_clarification', 'product.route.under_review'):
+    """Returns (outcome, note)."""
+    if event_type in ('payment.captured',):
+        return _on_payment_captured(payload)
+    if event_type == 'order.paid':
+        return _on_order_paid(payload)
+    if event_type == 'payment.failed':
+        return _on_payment_failed(payload)
+    if event_type in ('transfer.processed', 'transfer.failed'):
+        return _on_transfer(payload, event_type)
+    if event_type in ('refund.created', 'refund.processed'):
+        return _on_refund(payload)
+    if event_type in ROUTE_EVENTS:
         return _on_route_product(payload, event_type)
-    return WebhookEvent.IGNORED
+    return WebhookEvent.IGNORED, 'not an event we act on'
 
 
 def event_key(raw_body, header_event_id):
@@ -184,20 +203,20 @@ def event_key(raw_body, header_event_id):
 
 
 def process_event(event):
-    """Run the handler for a stored event once. Raises on failure; the caller records it."""
+    """Run the handler once. Raises for events that must be retried; returns the stored outcome otherwise."""
     with transaction.atomic():
-        outcome = dispatch(event.event_type, event.payload)
+        outcome, note = dispatch(event.event_type, event.payload)
         event.status = outcome
+        event.error = note[:2000] if outcome == WebhookEvent.NEEDS_REVIEW else ''
         event.processed_at = timezone.now()
         event.attempts += 1
-        event.error = ''
-        event.save(update_fields=['status', 'processed_at', 'attempts', 'error'])
+        event.save(update_fields=['status', 'error', 'processed_at', 'attempts'])
     return outcome
 
 
-def receive(raw_body, *, signature, header_event_id, gateway):
-    """Verify, store and process one webhook. Returns (http_status, message)."""
-    if not gateway.verify_webhook_signature(raw_body, signature):
+def receive(raw_body, *, signature, header_event_id, secret):
+    """Verify, store and process one webhook. Returns (http_status, message). Needs only the webhook secret."""
+    if not verify_webhook_signature(secret, raw_body, signature):
         return 400, 'invalid signature'
     try:
         payload = json.loads(raw_body)
@@ -207,20 +226,22 @@ def receive(raw_body, *, signature, header_event_id, gateway):
         source='RAZORPAY', event_id=event_key(raw_body, header_event_id),
         defaults={'event_type': payload.get('event', ''), 'payload': payload},
     )
-    if not created and event.status in (WebhookEvent.PROCESSED, WebhookEvent.IGNORED):
+    if not created and event.status in (WebhookEvent.PROCESSED, WebhookEvent.IGNORED, WebhookEvent.NEEDS_REVIEW):
         return 200, 'already processed'
     try:
-        process_event(event)
-    except Exception as error:  # the event is recorded as FAILED and Razorpay retries
+        outcome = process_event(event)
+    except Exception as error:  # waiting for something we have not seen: store it and let Razorpay retry
         event.status = WebhookEvent.FAILED
         event.error = f'{type(error).__name__}: {error}'[:2000]
         event.attempts += 1
         event.save(update_fields=['status', 'error', 'attempts'])
-        return 500, 'processing failed'
+        return 500, 'waiting or failed; retry'
+    if outcome == WebhookEvent.NEEDS_REVIEW:
+        return 200, 'needs review'
     return 200, 'ok'
 
 
-def retry_failed(gateway=None):
+def retry_failed():
     """Re-run every FAILED event once. Returns the number that now succeed."""
     succeeded = 0
     for event in WebhookEvent.objects.filter(status=WebhookEvent.FAILED).order_by('received_at'):

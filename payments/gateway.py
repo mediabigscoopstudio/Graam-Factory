@@ -2,14 +2,16 @@
 
 Rules:
 - Test mode only. A live key is refused unless ALLOW_LIVE_PAYMENTS=true is set in the environment.
-- Keys come from the environment only: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET, RAZORPAY_WEBHOOK_SECRET.
-- Every call has a timeout. Failures raise GatewayError with a message that never contains secrets,
-  bank details or full phone numbers.
-- Webhooks are verified with HMAC-SHA256 over the raw request body, compared in constant time.
+- Keys come from the environment only: RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET.
+- Webhook verification needs only RAZORPAY_WEBHOOK_SECRET (see verify_webhook_signature), never API keys.
+- Every endpoint has its own full URL (v1 and v2 differ). Every call has a timeout.
+- Creates are looked up before they are made: an order by its receipt, a refund or reversal by our notes.
+  We do not rely on an idempotency header.
+- Errors never include the key secret, bank details or credentials.
 
-Endpoint paths and payload shapes are written from Razorpay's public documentation, and none has been run
-against the sandbox yet. Anything unconfirmed is marked VERIFY in the code and listed in
-docs/razorpay-sandbox-findings.md.
+Payload shapes and endpoints marked VERIFY are written from Razorpay's public documentation and are
+checked in the sandbox (docs/razorpay-sandbox-findings.md). Nothing marked VERIFY has run against
+Razorpay yet.
 """
 import hashlib
 import hmac
@@ -17,10 +19,11 @@ import os
 from dataclasses import dataclass, field
 
 import requests
+from django.conf import settings
 
-API_BASE = 'https://api.razorpay.com/v1'
+V1 = 'https://api.razorpay.com/v1'
+V2 = 'https://api.razorpay.com/v2'
 TIMEOUT_SECONDS = 15
-MAX_TRANSFERS_PER_ORDER = 10  # VERIFY: Razorpay's documented limit; the sandbox check (Stage 0) sets this.
 
 
 class GatewayError(Exception):
@@ -42,6 +45,23 @@ def check_key_mode(key_id):
         raise LiveKeyRefused('RAZORPAY_KEY_ID does not look like a Razorpay key.')
 
 
+def max_transfers_per_order():
+    """None until the sandbox gives the real limit (see docs). None means: at most one seller per payment."""
+    return getattr(settings, 'RAZORPAY_MAX_TRANSFERS_PER_ORDER', None)
+
+
+def verify_webhook_signature(secret, raw_body, signature):
+    """HMAC-SHA256 of the raw body with the webhook secret, compared in constant time. No API keys needed."""
+    if not secret or not signature:
+        return False
+    expected = hmac.new(secret.encode('utf-8'), raw_body, hashlib.sha256).hexdigest()
+    return hmac.compare_digest(expected, signature)
+
+
+def webhook_secret_from_env():
+    return os.environ.get('RAZORPAY_WEBHOOK_SECRET', '')
+
+
 @dataclass
 class TransferSpec:
     account_id: str
@@ -49,28 +69,24 @@ class TransferSpec:
     notes: dict = field(default_factory=dict)
 
 
-def _amount_text(paise):
-    return int(paise)
+def _items(response):
+    """Razorpay list responses wrap their rows in `items`."""
+    if isinstance(response, dict):
+        return response.get('items', []) or []
+    return []
 
 
 class RazorpayGateway:
-    def __init__(self, key_id=None, key_secret=None, webhook_secret=None, session=None):
+    def __init__(self, key_id=None, key_secret=None, session=None):
         self.key_id = key_id if key_id is not None else os.environ.get('RAZORPAY_KEY_ID', '')
         self.key_secret = key_secret if key_secret is not None else os.environ.get('RAZORPAY_KEY_SECRET', '')
-        self.webhook_secret = (webhook_secret if webhook_secret is not None
-                               else os.environ.get('RAZORPAY_WEBHOOK_SECRET', ''))
         check_key_mode(self.key_id)
         self.session = session or requests.Session()
 
-    # --- HTTP helper -------------------------------------------------------
-
-    def _request(self, method, path, *, json_body=None, idempotency_key=None):
-        headers = {}
-        if idempotency_key:
-            headers['X-Idempotency-Key'] = idempotency_key  # VERIFY: header name in the sandbox check
+    def _request(self, method, url, *, params=None, json_body=None):
         try:
             response = self.session.request(
-                method, f'{API_BASE}{path}', json=json_body, headers=headers,
+                method, url, params=params, json=json_body,
                 auth=(self.key_id, self.key_secret), timeout=TIMEOUT_SECONDS,
             )
         except requests.RequestException as error:
@@ -86,134 +102,207 @@ class RazorpayGateway:
         except ValueError:
             raise GatewayError('Razorpay returned a response that is not JSON.') from None
 
-    # --- linked accounts ---------------------------------------------------
+    # --- linked accounts (composite, v2) -----------------------------------
 
-    def create_linked_account(self, *, email, phone, legal_business_name, business_type, settlement, idempotency_key):
-        """Composite account creation (`POST /v2/accounts`). `settlement` holds bank or UPI details.
+    def create_linked_account(self, *, email, phone, legal_name, business_type, category, subcategory,
+                              address, pan, gst, brand_name, settlement_accounts):
+        """POST https://api.razorpay.com/v2/accounts. Composite: account, Route product and settlement together.
 
-        The details are sent to Razorpay and never logged or stored here. Only ids and status come back.
+        VERIFY: the exact field names (profile, legal_info, settlement_accounts). Bank or UPI details go to
+        Razorpay only; nothing here logs or stores them.
         """
         body = {
             'email': email,
             'phone': phone,
             'type': 'route',
-            'legal_business_name': legal_business_name,
+            'legal_business_name': legal_name,
             'business_type': business_type,
-            'contact_name': legal_business_name,
-            'settlements': settlement,
+            'profile': {
+                'category': category,
+                'subcategory': subcategory,
+                'addresses': {'registered': address},
+            },
+            'legal_info': {'pan': pan, 'gst': gst} if gst else {'pan': pan},
+            'brand': {'name': brand_name},
+            'settlement_accounts': settlement_accounts,
         }
-        data = self._request('POST', '/v2/accounts', json_body=body, idempotency_key=idempotency_key)
+        data = self._request('POST', f'{V2}/accounts', json_body=body)
         return {'id': data.get('id'), 'status': data.get('status', '')}
+
+    def fetch_linked_account(self, account_id):
+        return self._request('GET', f'{V2}/accounts/{account_id}')
 
     # --- orders with transfers ----------------------------------------------
 
-    def create_order_with_transfers(self, *, amount_paise, receipt, transfers, idempotency_key):
-        """`POST /v1/orders` with a `transfers` array. Each transfer is held (`on_hold: true`).
+    def find_order_by_receipt(self, receipt):
+        """GET https://api.razorpay.com/v1/orders?receipt=... Returns the matching order or None. VERIFY the filter."""
+        data = self._request('GET', f'{V1}/orders', params={'receipt': receipt, 'count': 10})
+        for order in _items(data):
+            if order.get('receipt') == receipt:
+                return order
+        return None
 
-        No `on_hold_until` is sent. The transfer entity documentation says no value means the settlement
-        stays on hold with no end date. Confirmed in the sandbox check, see docs/razorpay-sandbox-findings.md.
+    def create_order_with_transfers(self, *, amount_paise, receipt, transfers):
+        """POST https://api.razorpay.com/v1/orders with a `transfers` array. Each transfer is held.
+
+        `on_hold_until` is not sent: no value means the settlement stays on hold with no end date
+        (Razorpay transfer entity documentation; confirmed in the sandbox, check 2c).
         """
-        if len(transfers) > MAX_TRANSFERS_PER_ORDER:
+        limit = max_transfers_per_order()
+        if limit is None and len(transfers) > 1:
+            raise GatewayError('Multi-seller payments are blocked until the Razorpay transfer limit is verified.')
+        if limit is not None and len(transfers) > limit:
             raise GatewayError('Too many sellers in one order for a single payment. Split the order.')
         body = {
-            'amount': _amount_text(amount_paise),
+            'amount': int(amount_paise),
             'currency': 'INR',
             'receipt': receipt,
             'partial_payment': False,
             'transfers': [
-                {
-                    'account': t.account_id,
-                    'amount': _amount_text(t.amount_paise),
-                    'currency': 'INR',
-                    'on_hold': True,
-                    'notes': t.notes,
-                }
+                {'account': t.account_id, 'amount': int(t.amount_paise), 'currency': 'INR',
+                 'on_hold': True, 'notes': t.notes}
                 for t in transfers
             ],
         }
-        return self._request('POST', '/orders', json_body=body, idempotency_key=idempotency_key)
+        return self._request('POST', f'{V1}/orders', json_body=body)
+
+    def fetch_order_transfers(self, order_id):
+        """GET https://api.razorpay.com/v1/orders/:id?expand[]=transfers. Returns the transfer dicts (VERIFY shape)."""
+        data = self._request('GET', f'{V1}/orders/{order_id}', params={'expand[]': 'transfers'})
+        transfers = data.get('transfers', {})
+        return _items(transfers) if isinstance(transfers, dict) else list(transfers or [])
+
+    def fetch_transfer(self, transfer_id):
+        return self._request('GET', f'{V1}/transfers/{transfer_id}')
 
     def release_transfer(self, transfer_id):
-        """`PATCH /v1/transfers/:id` with `on_hold: false`."""
-        return self._request('PATCH', f'/transfers/{transfer_id}', json_body={'on_hold': False})
+        """PATCH https://api.razorpay.com/v1/transfers/:id with on_hold false."""
+        return self._request('PATCH', f'{V1}/transfers/{transfer_id}', json_body={'on_hold': False})
 
-    def reverse_transfer(self, transfer_id, amount_paise, *, idempotency_key):
-        """`POST /v1/transfers/:id/reversals`. VERIFY: behaviour on a held transfer (sandbox check 2e)."""
-        return self._request(
-            'POST', f'/transfers/{transfer_id}/reversals',
-            json_body={'amount': _amount_text(amount_paise), 'currency': 'INR'},
-            idempotency_key=idempotency_key,
-        )
+    # --- reversals (per transfer) ---------------------------------------------
 
-    def refund_payment(self, payment_id, amount_paise, *, reverse_all=False, notes=None, idempotency_key):
-        body = {'amount': _amount_text(amount_paise), 'speed': 'normal', 'notes': notes or {}}
-        if reverse_all:
-            body['reverse_all'] = 1
-        return self._request('POST', f'/payments/{payment_id}/refund', json_body=body,
-                             idempotency_key=idempotency_key)
+    def find_reversal_by_note(self, transfer_id, note):
+        """GET https://api.razorpay.com/v1/transfers/:id/reversals. Returns the reversal whose notes match, or None."""
+        data = self._request('GET', f'{V1}/transfers/{transfer_id}/reversals')
+        for reversal in _items(data):
+            if (reversal.get('notes') or {}).get('gf_key') == note:
+                return reversal
+        return None
 
-    def fetch_order_payments(self, order_id):
-        return self._request('GET', f'/orders/{order_id}/payments')
+    def create_reversal(self, transfer_id, amount_paise, *, note):
+        """POST https://api.razorpay.com/v1/transfers/:id/reversals. Explicit amount, our note for lookup."""
+        body = {'amount': int(amount_paise), 'currency': 'INR', 'notes': {'gf_key': note}}
+        return self._request('POST', f'{V1}/transfers/{transfer_id}/reversals', json_body=body)
 
-    # --- webhooks ----------------------------------------------------------
+    # --- refunds ----------------------------------------------------------------
 
-    def verify_webhook_signature(self, raw_body, signature):
-        """HMAC-SHA256 of the raw body with the webhook secret, compared in constant time."""
-        if not self.webhook_secret or not signature:
-            return False
-        expected = hmac.new(self.webhook_secret.encode('utf-8'), raw_body, hashlib.sha256).hexdigest()
-        return hmac.compare_digest(expected, signature)
+    def find_refund_by_note(self, payment_id, note):
+        """GET https://api.razorpay.com/v1/payments/:id/refunds. Returns the refund whose notes match, or None. VERIFY."""
+        data = self._request('GET', f'{V1}/payments/{payment_id}/refunds')
+        for refund in _items(data):
+            if (refund.get('notes') or {}).get('gf_refund_id') == note:
+                return refund
+        return None
+
+    def create_refund(self, payment_id, amount_paise, *, note):
+        """POST https://api.razorpay.com/v1/payments/:id/refund. A plain refund; transfers are reversed separately."""
+        body = {'amount': int(amount_paise), 'speed': 'normal', 'notes': {'gf_refund_id': note}}
+        return self._request('POST', f'{V1}/payments/{payment_id}/refund', json_body=body)
 
 
 class FakeGateway:
-    """Deterministic stand-in used by every test. Records every call."""
+    """Deterministic, in-memory stand-in for RazorpayGateway. Used by every test. Records every call.
+
+    `fail_after[method] = n` lets the first n calls of `method` succeed and the next one raise GatewayError.
+    """
 
     def __init__(self):
         self.calls = []
+        self.store = {'orders': {}, 'transfers': {}, 'reversals': {}, 'refunds': {}, 'accounts': {}}
+        self.fail_after = {}
         self._counter = 0
-        self.fail_next = None  # set to an exception instance to make the next call raise
-        self.webhook_secret = 'test-webhook-secret'
+        self._seen = {}
 
-    def _next_id(self, prefix):
+    def _id(self, prefix):
         self._counter += 1
         return f'{prefix}_{self._counter:06d}'
 
+    def _check(self, method):
+        seen = self._seen.get(method, 0)
+        limit = self.fail_after.get(method)
+        self._seen[method] = seen + 1
+        if limit is not None and seen >= limit:
+            raise GatewayError(f'Razorpay returned 500. ({method} failed in test)')
+
     def _record(self, name, **kwargs):
-        if self.fail_next is not None:
-            error, self.fail_next = self.fail_next, None
-            raise error
+        self._check(name)
         self.calls.append((name, kwargs))
 
     def create_linked_account(self, **kwargs):
-        self._record('create_linked_account', **{k: v for k, v in kwargs.items() if k != 'settlement'})
-        return {'id': self._next_id('acc'), 'status': 'created'}
+        self._record('create_linked_account', email=kwargs['email'], phone=kwargs['phone'])
+        account_id = self._id('acc')
+        self.store['accounts'][account_id] = {'id': account_id, 'status': 'created'}
+        return {'id': account_id, 'status': 'created'}
 
-    def create_order_with_transfers(self, *, amount_paise, receipt, transfers, idempotency_key):
+    def find_order_by_receipt(self, receipt):
+        self._record('find_order_by_receipt', receipt=receipt)
+        return next((o for o in self.store['orders'].values() if o['receipt'] == receipt), None)
+
+    def create_order_with_transfers(self, *, amount_paise, receipt, transfers):
         self._record('create_order_with_transfers', amount_paise=amount_paise, receipt=receipt,
-                     transfers=[(t.account_id, t.amount_paise) for t in transfers],
-                     idempotency_key=idempotency_key)
-        order_id = self._next_id('order')
-        return {'id': order_id, 'amount': amount_paise, 'transfers': [
-            {'id': self._next_id('trf'), 'account': t.account_id, 'amount': t.amount_paise,
-             'on_hold': True, 'notes': t.notes} for t in transfers]}
+                     transfers=[(t.account_id, t.amount_paise, t.notes.get('seller_order_id')) for t in transfers])
+        limit = max_transfers_per_order()
+        if limit is None and len(transfers) > 1:
+            raise GatewayError('Multi-seller payments are blocked until the Razorpay transfer limit is verified.')
+        order_id = self._id('order')
+        order = {'id': order_id, 'receipt': receipt, 'amount': amount_paise, 'transfers': []}
+        for t in transfers:
+            transfer_id = self._id('trf')
+            row = {'id': transfer_id, 'account': t.account_id, 'amount': t.amount_paise, 'on_hold': True,
+                   'notes': t.notes, 'status': 'created', 'order_id': order_id}
+            self.store['transfers'][transfer_id] = row
+            order['transfers'].append(row)
+        self.store['orders'][order_id] = order
+        return {'id': order_id, 'receipt': receipt, 'amount': amount_paise}
+
+    def fetch_order_transfers(self, order_id):
+        self._record('fetch_order_transfers', order_id=order_id)
+        order = self.store['orders'].get(order_id)
+        return list(order['transfers']) if order else []
+
+    def fetch_transfer(self, transfer_id):
+        self._record('fetch_transfer', transfer_id=transfer_id)
+        return self.store['transfers'][transfer_id]
 
     def release_transfer(self, transfer_id):
         self._record('release_transfer', transfer_id=transfer_id)
-        return {'id': transfer_id, 'on_hold': False}
+        self.store['transfers'][transfer_id]['on_hold'] = False
+        return self.store['transfers'][transfer_id]
 
-    def reverse_transfer(self, transfer_id, amount_paise, *, idempotency_key):
-        self._record('reverse_transfer', transfer_id=transfer_id, amount_paise=amount_paise,
-                     idempotency_key=idempotency_key)
-        return {'id': self._next_id('rev'), 'amount': amount_paise}
+    def find_reversal_by_note(self, transfer_id, note):
+        self._record('find_reversal_by_note', transfer_id=transfer_id, note=note)
+        return next((r for r in self.store['reversals'].values()
+                     if r['transfer_id'] == transfer_id and r['notes'].get('gf_key') == note), None)
 
-    def refund_payment(self, payment_id, amount_paise, *, reverse_all=False, notes=None, idempotency_key):
-        self._record('refund_payment', payment_id=payment_id, amount_paise=amount_paise, reverse_all=reverse_all,
-                     idempotency_key=idempotency_key)
-        return {'id': self._next_id('rfnd'), 'amount': amount_paise, 'status': 'processed'}
+    def create_reversal(self, transfer_id, amount_paise, *, note):
+        self._record('create_reversal', transfer_id=transfer_id, amount_paise=amount_paise, note=note)
+        reversal_id = self._id('rev')
+        row = {'id': reversal_id, 'transfer_id': transfer_id, 'amount': amount_paise, 'notes': {'gf_key': note}}
+        self.store['reversals'][reversal_id] = row
+        return row
 
-    def verify_webhook_signature(self, raw_body, signature):
-        expected = hmac.new(self.webhook_secret.encode('utf-8'), raw_body, hashlib.sha256).hexdigest()
-        return hmac.compare_digest(expected, signature or '')
+    def find_refund_by_note(self, payment_id, note):
+        self._record('find_refund_by_note', payment_id=payment_id, note=note)
+        return next((r for r in self.store['refunds'].values()
+                     if r['payment_id'] == payment_id and r['notes'].get('gf_refund_id') == note), None)
 
-    def sign(self, raw_body):
-        return hmac.new(self.webhook_secret.encode('utf-8'), raw_body, hashlib.sha256).hexdigest()
+    def create_refund(self, payment_id, amount_paise, *, note):
+        self._record('create_refund', payment_id=payment_id, amount_paise=amount_paise, note=note)
+        refund_id = self._id('rfnd')
+        row = {'id': refund_id, 'payment_id': payment_id, 'amount': amount_paise, 'status': 'processed',
+               'notes': {'gf_refund_id': note}}
+        self.store['refunds'][refund_id] = row
+        return row
+
+    def sign(self, raw_body, secret='test-webhook-secret'):
+        return hmac.new(secret.encode('utf-8'), raw_body, hashlib.sha256).hexdigest()

@@ -235,6 +235,7 @@ class OrderItem(models.Model):
     reversed_commission_paise = models.PositiveBigIntegerField(default=0)
     reversed_discount_paise = models.PositiveBigIntegerField(default=0)
     refunded_paise = models.PositiveBigIntegerField(default=0)
+    refunded_quantity = models.PositiveIntegerField(default=0)
 
     class Meta:
         ordering = ['pk']
@@ -249,7 +250,8 @@ class OrderItem(models.Model):
                 condition=Q(reversed_payable_paise__lte=F('payable_paise'))
                 & Q(reversed_commission_paise__lte=F('commission_paise'))
                 & Q(reversed_discount_paise__lte=F('platform_discount_paise'))
-                & Q(refunded_paise__lte=F('line_total_paise')),
+                & Q(refunded_paise__lte=F('line_total_paise'))
+                & Q(refunded_quantity__lte=F('quantity')),
                 name='order_item_reversals_within_shares',
             ),
         ]

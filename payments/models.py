@@ -121,8 +121,6 @@ class Refund(models.Model):
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     order = models.ForeignKey('orders.Order', on_delete=models.PROTECT, related_name='refunds')
-    seller_order = models.ForeignKey('orders.SellerOrder', null=True, blank=True,
-                                     on_delete=models.PROTECT, related_name='refunds')
     payment = models.ForeignKey(Payment, on_delete=models.PROTECT, related_name='refunds')
     return_request = models.ForeignKey('orders.ReturnRequest', null=True, blank=True,
                                        on_delete=models.PROTECT, related_name='refunds')
@@ -131,15 +129,47 @@ class Refund(models.Model):
     note = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=PENDING_APPROVAL, db_index=True)
     razorpay_refund_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
+    rzp_status = models.CharField(max_length=40, blank=True)
     reverse_transfer_paise = models.PositiveBigIntegerField(default=0)
-    initiated_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
+    unallocated = models.BooleanField(default=False, help_text='A payment with no order lines (late or mismatched).')
+    # Progress of the Razorpay calls: {'reversal:<seller_order_id>': <id>, 'refund': <id>}. Resumable.
+    progress = models.JSONField(default=dict, blank=True)
+    last_error = models.TextField(blank=True)
+    ledger_posted = models.BooleanField(default=False)
+    initiated_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
+                                     on_delete=models.PROTECT, related_name='+')
     approved_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
                                     on_delete=models.SET_NULL, related_name='+')
-    idempotency_key = models.CharField(max_length=64, unique=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=['order'], condition=Q(status='PROCESSING'),
+                                    name='one_processing_refund_per_order'),
+        ]
 
     def __str__(self):
         return f'Refund {self.amount_paise} paise on {self.order.number}'
+
+
+class RefundLine(models.Model):
+    """One order line in a refund, with the quantity and the amount the line gives back."""
+
+    refund = models.ForeignKey(Refund, on_delete=models.PROTECT, related_name='lines')
+    order_item = models.ForeignKey('orders.OrderItem', on_delete=models.PROTECT, related_name='refund_lines')
+    quantity = models.PositiveIntegerField()
+    amount_paise = models.PositiveBigIntegerField()
+    seller_reversal_paise = models.PositiveBigIntegerField(default=0)
+    commission_reversal_paise = models.PositiveBigIntegerField(default=0)
+    discount_reversal_paise = models.PositiveBigIntegerField(default=0)
+
+    class Meta:
+        constraints = [
+            models.CheckConstraint(condition=Q(quantity__gt=0), name='refund_line_quantity_positive'),
+        ]
+
+    def __str__(self):
+        return f'{self.quantity} x {self.order_item} for {self.refund_id}'
 
 
 class WebhookEvent(models.Model):
@@ -147,7 +177,11 @@ class WebhookEvent(models.Model):
     PROCESSED = 'PROCESSED'
     IGNORED = 'IGNORED'
     FAILED = 'FAILED'
-    STATUS_CHOICES = [(RECEIVED, 'Received'), (PROCESSED, 'Processed'), (IGNORED, 'Ignored'), (FAILED, 'Failed')]
+    NEEDS_REVIEW = 'NEEDS_REVIEW'
+    STATUS_CHOICES = [
+        (RECEIVED, 'Received'), (PROCESSED, 'Processed'), (IGNORED, 'Ignored'), (FAILED, 'Failed'),
+        (NEEDS_REVIEW, 'Needs review: a payment that needs a person to decide'),
+    ]
 
     source = models.CharField(max_length=20, default='RAZORPAY')
     event_id = models.CharField(max_length=128)
@@ -155,7 +189,7 @@ class WebhookEvent(models.Model):
     payload = models.JSONField(default=dict)
     received_at = models.DateTimeField(auto_now_add=True)
     processed_at = models.DateTimeField(null=True, blank=True)
-    status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=RECEIVED, db_index=True)
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=RECEIVED, db_index=True)
     error = models.TextField(blank=True)
     attempts = models.PositiveIntegerField(default=0)
 

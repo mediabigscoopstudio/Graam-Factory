@@ -61,11 +61,24 @@ def _write_group(*, order, seller_order, posting_type, ref_type, ref_id, rows):
     return group_id
 
 
-def post_capture(order):
-    """Payment captured: the platform holds the customer's money. The customer account is credited until allocated."""
+def post_capture(order, amount_paise=None):
+    """Payment captured: the platform holds the customer's money. The customer account is credited until allocated.
+
+    `amount_paise` defaults to the order total. A late or extra payment passes its own amount and is never
+    allocated to order lines; it is refunded in full (see post_plain_refund).
+    """
+    amount = order.total_paise if amount_paise is None else amount_paise
     return _write_group(
         order=order, seller_order=None, posting_type='CAPTURED', ref_type='order', ref_id=order.pk,
-        rows=[('GATEWAY_HOLDING', 'CUSTOMER', order.total_paise)],
+        rows=[('GATEWAY_HOLDING', 'CUSTOMER', amount)],
+    )
+
+
+def post_plain_refund(order, amount_paise, *, ref_id=''):
+    """Refund of money that was never allocated to lines (a late or extra payment). Nets the customer to zero."""
+    return _write_group(
+        order=order, seller_order=None, posting_type='REFUNDED', ref_type='refund', ref_id=ref_id,
+        rows=[('CUSTOMER', 'GATEWAY_HOLDING', amount_paise)],
     )
 
 

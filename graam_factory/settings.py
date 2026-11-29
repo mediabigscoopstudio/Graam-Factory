@@ -166,6 +166,10 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+# Razorpay: how many seller transfers one payment may carry. None until the sandbox check confirms
+# the real limit (docs/razorpay-sandbox-findings.md). None allows only single-seller payments.
+RAZORPAY_MAX_TRANSFERS_PER_ORDER = None
+
 # Private, non-public file storage (seller KYC documents). Never under MEDIA_ROOT,
 # which is served publicly. See seller/storage.py.
 PRIVATE_MEDIA_ROOT = BASE_DIR / 'private_media'

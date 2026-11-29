@@ -49,3 +49,26 @@ Source: Razorpay API reference for transfers on orders (`razorpay.com/docs/api/p
   - Maximum transfers per order (`MAX_TRANSFERS_PER_ORDER = 10` is a placeholder guard).
   - Reversal of a held transfer, and reverse_all on refunds (checks 2e, 2f).
   - Webhook headers (event id) and product.route.* payload shape (check 2g).
+
+## Update: Stage 2 review fixes (sandbox still NOT run)
+Test keys are still absent from `.env`. Nothing below has run against Razorpay.
+
+### Endpoints the gateway uses (base URL per endpoint)
+| Method | Full URL | Status |
+|---|---|---|
+| POST | https://api.razorpay.com/v2/accounts (composite linked account) | Path confirmed in docs. Body fields (`profile`, `legal_info`, `settlement_accounts`, `brand`) VERIFY |
+| GET | https://api.razorpay.com/v1/orders?receipt=... (lookup before create) | VERIFY that the receipt filter exists |
+| POST | https://api.razorpay.com/v1/orders (with `transfers`, `on_hold: true`, no `on_hold_until`) | Documented. Hold without `on_hold_until`: documented as open-ended. Sandbox check 2c |
+| GET | https://api.razorpay.com/v1/orders/:id?expand[]=transfers | Documented (fetch transfers for an order). Response shape VERIFY |
+| GET | https://api.razorpay.com/v1/transfers/:id | Documented |
+| PATCH | https://api.razorpay.com/v1/transfers/:id (on_hold false) | Plan; sandbox check 2d |
+| GET | https://api.razorpay.com/v1/transfers/:id/reversals (lookup by notes) | Documented (list reversals). Sandbox check |
+| POST | https://api.razorpay.com/v1/transfers/:id/reversals (explicit amount) | Documented. Behaviour on a HELD transfer: sandbox check 2e |
+| GET | https://api.razorpay.com/v1/payments/:id/refunds (lookup by notes) | VERIFY: not confirmed in the docs read |
+| POST | https://api.razorpay.com/v1/payments/:id/refund (plain, no reverse_all) | Plan; sandbox check 2f |
+
+### Still to be confirmed in the sandbox
+- Checks 2a to 2g as before, plus the response shapes above.
+- MAX_TRANSFERS_PER_ORDER: `RAZORPAY_MAX_TRANSFERS_PER_ORDER = None` in settings. Multi-seller payments are blocked until the real limit is recorded. Set the number here once checked.
+- Webhook event-id header and `product.route.*` payload shape.
+- Whether `receipt` filtering works on the orders list (VERIFY above).
