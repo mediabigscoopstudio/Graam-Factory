@@ -10,13 +10,10 @@
     {% include "ui/form_field.html" with field=form.target %}
     {% include "ui/form_field.html" with field=form.date_from %}
     {% include "ui/form_field.html" with field=form.date_to %}
-    <div class="gf-field" style="flex:0 0 auto;min-width:0;">
-      <span class="gf-label" aria-hidden="true">&nbsp;</span>
-      <div class="gf-btn-row">
+    <div class="gf-filter-actions">
         <button class="gf-btn gf-btn--lime" type="submit">Apply</button>
         <a class="gf-btn" href="{% url 'audit_export' %}?{{ query }}">Export CSV</a>
       </div>
-    </div>
   </form>
   <div class="gf-table-wrap">
     <table class="gf-table">

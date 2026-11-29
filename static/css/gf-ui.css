@@ -161,6 +161,9 @@ a.gf-stat:hover { transform: translate(-3px, -3px); box-shadow: var(--shadow-lif
 /* ---------- filters and forms ---------- */
 .gf-filters { display: flex; flex-wrap: wrap; gap: 12px; align-items: flex-end; padding: 16px 20px; border-bottom: var(--border); background: var(--white); }
 .gf-field { display: flex; flex-direction: column; gap: 6px; min-width: 160px; flex: 1 1 180px; }
+.gf-filters .gf-field { flex: 0 1 220px; max-width: 260px; min-width: 150px; }
+.gf-filter-actions { display: flex; align-items: flex-end; gap: 12px; flex: 0 0 auto; padding-bottom: 0; }
+.gf-filters { align-items: flex-end; justify-content: flex-start; }
 .gf-field label, .gf-label { font-size: 13px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.03em; }
 .gf-input, .gf-select, .gf-textarea {
   min-height: 44px; padding: 10px 12px; border: var(--border); border-radius: 0; background: var(--white);

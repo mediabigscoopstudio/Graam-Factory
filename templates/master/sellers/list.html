@@ -9,10 +9,9 @@
     {% include "ui/form_field.html" with field=form.status %}
     {% include "ui/form_field.html" with field=form.category %}
     <input type="hidden" name="queue" value="{{ queue }}">
-    <div class="gf-field" style="flex:0 0 auto;min-width:0;">
-      <span class="gf-label" aria-hidden="true">&nbsp;</span>
-      <button class="gf-btn gf-btn--lime" type="submit">Apply</button>
-    </div>
+    <div class="gf-filter-actions">
+        <button class="gf-btn gf-btn--lime" type="submit">Apply</button>
+      </div>
   </form>
 
   <div class="gf-table-wrap">

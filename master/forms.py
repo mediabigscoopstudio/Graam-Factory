@@ -1,11 +1,27 @@
 from django import forms
 
+
+class GFForm(forms.Form):
+    """Gives every widget the design-system class, so inputs match the rest of the UI."""
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for field in self.fields.values():
+            widget = field.widget
+            if isinstance(widget, forms.Select):
+                css = 'gf-select'
+            elif isinstance(widget, forms.Textarea):
+                css = 'gf-textarea'
+            else:
+                css = 'gf-input'
+            widget.attrs['class'] = f"{widget.attrs.get('class', '')} {css}".strip()
+
 from accounts.models import SellerProfile
 from catalogue.models import Category
 from audit.models import AuditLog
 
 
-class ReasonForm(forms.Form):
+class ReasonForm(GFForm):
     """A free-text reason or message. `required` is set by the view for each action."""
 
     reason = forms.CharField(max_length=500, required=False, strip=True, label='Reason')
@@ -14,9 +30,10 @@ class ReasonForm(forms.Form):
         super().__init__(*args, **kwargs)
         self.fields['reason'].required = reason_required
         self.fields['reason'].label = label
+        self.fields['reason'].widget = forms.Textarea(attrs={'rows': 3})
 
 
-class SellerFilterForm(forms.Form):
+class SellerFilterForm(GFForm):
     q = forms.CharField(required=False, label='Search', max_length=120)
     status = forms.ChoiceField(
         required=False,
@@ -31,7 +48,7 @@ class SellerFilterForm(forms.Form):
     )
 
 
-class ProductFilterForm(forms.Form):
+class ProductFilterForm(GFForm):
     status = forms.ChoiceField(required=False, label='Status', choices=[])
     category = forms.ModelChoiceField(
         required=False,
@@ -48,7 +65,7 @@ class ProductFilterForm(forms.Form):
         self.fields['status'].choices = [('', 'All statuses')] + PRODUCT_STATUS_CHOICES
 
 
-class AuditFilterForm(forms.Form):
+class AuditFilterForm(GFForm):
     actor = forms.CharField(required=False, label='Actor email', max_length=254)
     action = forms.CharField(required=False, label='Action', max_length=64)
     target = forms.CharField(required=False, label='Object type', max_length=64)
