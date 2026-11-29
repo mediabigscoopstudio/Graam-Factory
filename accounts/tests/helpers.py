@@ -1,5 +1,6 @@
 """Shared factory helpers for accounts tests. Keep setup here, not copy-pasted."""
 from accounts.models import SellerProfile, StaffProfile, User
+from accounts.permissions import MASTER_SESSION_KEY
 
 PASSWORD = 'pw12345!'
 
@@ -21,3 +22,11 @@ def make_staff(email, role):
     user = make_user(email)
     StaffProfile.objects.create(user=user, role=role)
     return user
+
+
+def sign_in_master(client, user):
+    """Signs in exactly as the master password login does: the session carries the master key."""
+    client.force_login(user)
+    session = client.session
+    session[MASTER_SESSION_KEY] = user.pk
+    session.save()

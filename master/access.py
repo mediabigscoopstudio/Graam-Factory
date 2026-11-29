@@ -10,7 +10,7 @@ from django.core.exceptions import PermissionDenied
 from django.shortcuts import redirect
 from django_hosts.resolvers import reverse
 
-from accounts.permissions import is_master_user
+from accounts.permissions import is_master_session, is_master_user
 
 
 def _login_redirect():
@@ -22,9 +22,9 @@ def master_required(view_func):
 
     @wraps(view_func)
     def wrapped(request, *args, **kwargs):
-        if not request.user.is_authenticated:
-            return _login_redirect()
-        if not is_master_user(request.user):
+        if not is_master_session(request):
+            if not request.user.is_authenticated or is_master_user(request.user):
+                return _login_redirect()
             raise PermissionDenied
         return view_func(request, *args, **kwargs)
 
@@ -35,8 +35,8 @@ class MasterRequiredMixin:
     """Class-based equivalent of master_required."""
 
     def dispatch(self, request, *args, **kwargs):
-        if not request.user.is_authenticated:
-            return _login_redirect()
-        if not is_master_user(request.user):
+        if not is_master_session(request):
+            if not request.user.is_authenticated or is_master_user(request.user):
+                return _login_redirect()
             raise PermissionDenied
         return super().dispatch(request, *args, **kwargs)

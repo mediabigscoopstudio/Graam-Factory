@@ -8,6 +8,7 @@ from django.test import TestCase
 from accounts.models import CustomerProfile, SellerProfile, StaffProfile, User
 from accounts.permissions import is_master_user
 from accounts.tests.base import host_header
+from accounts.tests.helpers import sign_in_master
 from audit.models import AuditLog
 from catalogue.tests.helpers import make_category, make_document_type, make_product, make_seller_category, make_seller_document
 from master.tests.base import MasterHostTestCase, PASSWORD
@@ -89,7 +90,10 @@ class MasterAccessMatrixTests(MasterHostTestCase):
         ]
 
     def _as(self, user):
-        self.client.force_login(user)
+        if user is self.master:
+            sign_in_master(self.client, user)
+        else:
+            self.client.force_login(user)
 
     def _assert_everything_blocked(self):
         for url in self.target_urls:
@@ -200,7 +204,7 @@ class SessionScopeTests(MasterHostTestCase):
 
     def test_master_is_rechecked_on_every_request(self):
         master = self.make_master('revoke@example.com')
-        self.client.force_login(master)
+        sign_in_master(self.client, master)
         self.assertEqual(self.master_get('/dashboard/').status_code, 200)
         master.is_superuser = False
         master.save()

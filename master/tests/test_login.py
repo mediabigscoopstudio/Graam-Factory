@@ -108,3 +108,43 @@ class MasterLoginTests(MasterHostTestCase):
         response = self.master_get('/admin/login/')
         self.assertEqual(response.status_code, 302)
         self.assertIn('/login/', response.url)
+
+
+class PasswordOnlyMasterTests(MasterHostTestCase):
+    """The master dashboard accepts only the master email-and-password login."""
+
+    def test_master_login_page_offers_no_google_sign_in(self):
+        response = self.master_get('/login/')
+        content = response.content.decode().lower()
+        self.assertNotIn('continue with google', content)
+        self.assertNotIn('accounts/google', content)
+        self.assertNotIn('intent=', content)
+
+    def test_google_style_session_is_refused_even_for_a_superuser(self):
+        # A superuser with the right role who signed in some other way (no master password key).
+        master = self.make_master('google-session@example.com')
+        self.client.force_login(master)  # what a Google sign-in leaves behind
+        for url in ['/dashboard/', '/sellers/', '/products/', '/audit/', '/ui/', '/admin/']:
+            with self.subTest(url=url):
+                response = self.master_get(url)
+                self.assertEqual(response.status_code, 302)
+                self.assertIn('/login/', response.url)
+        response = self.master_post('/products/1/activate/')
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/login/', response.url)
+
+    def test_password_login_sets_the_master_session_and_the_dashboard_opens(self):
+        self.make_master('password-ok@example.com')
+        self.master_post('/login/', {'username': 'password-ok@example.com', 'password': PASSWORD})
+        self.assertEqual(self.master_get('/dashboard/').status_code, 200)
+
+    def test_logout_clears_master_access(self):
+        self.make_master('clear@example.com')
+        self.master_post('/login/', {'username': 'clear@example.com', 'password': PASSWORD})
+        self.master_post('/logout/')
+        self.assertEqual(self.master_get('/dashboard/').status_code, 302)
+
+    def test_google_routes_do_not_exist_on_master(self):
+        response = self.master_get('/accounts/google/login/', {'intent': 'seller'})
+        self.assertNotEqual(response.status_code, 200)
+        self.assertNotIn('accounts.google.com', response.get('Location', ''))

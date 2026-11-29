@@ -7,6 +7,7 @@ from accounts.models import SellerProfile, StaffProfile
 from accounts.tests.helpers import make_seller
 from audit.models import AuditLog
 from catalogue.tests.helpers import make_category, make_document_type, make_seller_category
+from accounts.tests.helpers import sign_in_master
 from master.tests.base import MasterHostTestCase
 from seller.models import SellerDocument
 from seller.tests.base import PrivateMediaMixin
@@ -42,7 +43,7 @@ class DocumentStreamTests(PrivateMediaMixin, MasterHostTestCase):
         self.url = f'/documents/{self.document.pk}/file/'
 
     def test_master_gets_the_bytes_with_safe_headers(self):
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         response = self.master_get(self.url)
         self.assertEqual(response.status_code, 200)
         self.assertEqual(b''.join(response.streaming_content), PDF)
@@ -51,7 +52,7 @@ class DocumentStreamTests(PrivateMediaMixin, MasterHostTestCase):
         self.assertEqual(response['X-Content-Type-Options'], 'nosniff')
 
     def test_filename_is_generated_never_the_stored_or_uploaded_name(self):
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         response = self.master_get(self.url)
         disposition = response['Content-Disposition']
         self.assertIn(f'GF-FSSAI_LICENCE-{self.document.pk}.pdf', disposition)
@@ -59,7 +60,7 @@ class DocumentStreamTests(PrivateMediaMixin, MasterHostTestCase):
         self.assertNotIn('abc123', disposition)
 
     def test_every_view_is_audited(self):
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         self.master_get(self.url)
         row = AuditLog.objects.get(action='SELLER_DOCUMENT_VIEWED')
         self.assertEqual(row.target_id, str(self.document.pk))
@@ -81,7 +82,7 @@ class DocumentStreamTests(PrivateMediaMixin, MasterHostTestCase):
 
     def test_missing_file_is_404_not_a_crash(self):
         os.remove(os.path.join(self.private_root, self.document.file.name))
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         self.assertEqual(self.master_get(self.url).status_code, 404)
 
     def test_support_agent_cannot_stream(self):

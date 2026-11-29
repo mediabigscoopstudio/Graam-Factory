@@ -1,6 +1,7 @@
 from accounts.models import CustomerProfile, SellerProfile, StaffProfile, User
 
 from .base import HostTestCase, host_header
+from .helpers import sign_in_master
 
 
 class PortalAccessMiddlewareTests(HostTestCase):
@@ -71,7 +72,7 @@ class PortalAccessMiddlewareTests(HostTestCase):
     def test_superuser_super_admin_can_reach_master_dashboard(self):
         master = User.objects.create_superuser(email='master@example.com', password='pw12345!')
         StaffProfile.objects.create(user=master, role=StaffProfile.SUPER_ADMIN)
-        self.client.force_login(master)
+        sign_in_master(self.client, master)
         response = self.client.get('/dashboard/', HTTP_HOST=host_header('master'))
         self.assertEqual(response.status_code, 200)
 

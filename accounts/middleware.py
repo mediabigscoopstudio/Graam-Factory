@@ -3,7 +3,7 @@ from django.shortcuts import redirect
 from django.template import loader
 from django_hosts.resolvers import reverse
 
-from .permissions import SELLER, SUPPORT_AGENT, SUPPORT_MANAGER, has_role, is_master_user
+from .permissions import SELLER, SUPPORT_AGENT, SUPPORT_MANAGER, has_role, is_master_session, is_master_user
 
 # Roles allowed on each staff/seller-only host. 'www' is the public
 # marketplace and isn't gated here; 'payments' is out of scope for Phase 1.
@@ -34,8 +34,10 @@ class PortalAccessMiddleware:
         )
         if not is_public:
             if host_name == 'master':
-                if not is_master_user(request.user):
-                    if not request.user.is_authenticated:
+                if not is_master_session(request):
+                    # Anonymous visitors, and superusers who did not sign in with the master
+                    # password form, go to the master login. Other signed-in users get 403.
+                    if not request.user.is_authenticated or is_master_user(request.user):
                         return redirect(reverse('login', host='master'))
                     return self._forbidden(request)
             else:

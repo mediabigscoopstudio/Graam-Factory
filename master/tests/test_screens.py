@@ -14,6 +14,7 @@ from catalogue import constants as c
 from catalogue.models import CategoryDocumentRequirement, Product
 from catalogue.services import create_product, publish_product, submit_product, save_variant
 from catalogue.tests.helpers import make_category, make_document_type, make_product, make_seller_category, make_seller_document
+from accounts.tests.helpers import sign_in_master
 from master.tests.base import MasterHostTestCase
 from seller import services as seller_services
 from seller.models import SellerCategory, SellerDocument
@@ -53,7 +54,7 @@ class SellerApprovalEndToEndTests(PrivateMediaMixin, MasterHostTestCase):
             self.profile, self.fssai, pdf_upload('fssai.pdf'), actor=self.user,
             seller_category=seller_category, expires_on=FUTURE,
         )
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
 
         # 1. Review each document and move the category forward.
         for document in SellerDocument.objects.filter(seller=self.profile):
@@ -105,7 +106,7 @@ class SellerApprovalEndToEndTests(PrivateMediaMixin, MasterHostTestCase):
 
     def test_category_approval_refused_while_documents_are_missing_and_nothing_changes(self):
         seller_category = make_seller_category(self.profile, self.food, status=SellerCategory.UNDER_REVIEW)
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         response = self.master_post(
             f'/sellers/{self.profile.pk}/categories/{seller_category.pk}/status/',
             {'to_status': SellerCategory.APPROVED})
@@ -118,7 +119,7 @@ class SellerApprovalEndToEndTests(PrivateMediaMixin, MasterHostTestCase):
     def test_needs_info_without_a_message_changes_nothing(self):
         self.profile.approval_status = SellerProfile.APPROVAL_UNDER_REVIEW
         self.profile.save()
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         self.master_post(f'/sellers/{self.profile.pk}/status/', {'to_status': SellerProfile.APPROVAL_NEEDS_INFO})
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_UNDER_REVIEW)
@@ -126,13 +127,13 @@ class SellerApprovalEndToEndTests(PrivateMediaMixin, MasterHostTestCase):
     def test_reject_without_a_reason_changes_nothing(self):
         self.profile.approval_status = SellerProfile.APPROVAL_UNDER_REVIEW
         self.profile.save()
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         self.master_post(f'/sellers/{self.profile.pk}/status/', {'to_status': SellerProfile.APPROVAL_REJECTED})
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_UNDER_REVIEW)
 
     def test_staff_cannot_move_a_seller_along_a_seller_driven_edge(self):
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         self.master_post(f'/sellers/{self.profile.pk}/status/', {'to_status': SellerProfile.APPROVAL_DOCS_SUBMITTED})
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_DRAFT)
@@ -142,7 +143,7 @@ class SellerApprovalEndToEndTests(PrivateMediaMixin, MasterHostTestCase):
         self.profile.save()
         make_seller_category(self.profile, self.food)
         live = make_product(self.profile, self.food, status=c.PRODUCT_LIVE, title='Live One')
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         self.master_post(f'/sellers/{self.profile.pk}/status/', {'to_status': SellerProfile.APPROVAL_SUSPENDED})
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_APPROVED)
@@ -157,14 +158,14 @@ class SellerApprovalEndToEndTests(PrivateMediaMixin, MasterHostTestCase):
     def test_reinstate_a_suspended_seller(self):
         self.profile.approval_status = SellerProfile.APPROVAL_SUSPENDED
         self.profile.save()
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         self.master_post(f'/sellers/{self.profile.pk}/status/', {'to_status': SellerProfile.APPROVAL_APPROVED})
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_APPROVED)
 
     def test_document_reject_needs_a_reason(self):
         document = make_seller_document(self.profile, self.pan, status=SellerDocument.UPLOADED)
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         self.master_post(f'/sellers/{self.profile.pk}/documents/{document.pk}/review/', {'decision': 'REJECTED'})
         document.refresh_from_db()
         self.assertEqual(document.status, SellerDocument.UPLOADED)
@@ -172,7 +173,7 @@ class SellerApprovalEndToEndTests(PrivateMediaMixin, MasterHostTestCase):
     def test_document_for_another_seller_is_not_found(self):
         other = make_seller('other-doc-seller@example.com')
         document = make_seller_document(other, self.pan)
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         response = self.master_post(f'/sellers/{self.profile.pk}/documents/{document.pk}/review/', {'decision': 'APPROVED'})
         self.assertEqual(response.status_code, 404)
 
@@ -187,7 +188,7 @@ class ProductModerationTests(MasterHostTestCase):
         self.submitted = make_product(self.profile, self.food, status=c.PRODUCT_SUBMITTED, title='Submitted One')
         self.paused = make_product(self.profile, self.food, status=c.PRODUCT_PAUSED, title='Paused One')
         self.live = make_product(self.profile, self.food, status=c.PRODUCT_LIVE, title='Live One')
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
 
     def test_needs_changes_requires_a_reason(self):
         self.master_post(f'/products/{self.submitted.pk}/moderate/', {'decision': 'needs_changes'})
@@ -238,7 +239,7 @@ class QueryCountTests(MasterHostTestCase):
     def setUp(self):
         super().setUp()
         self.master = self.make_master('count-master@example.com')
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         self.food = make_category('Food')
 
     def _populate(self, count, prefix):
@@ -270,7 +271,7 @@ class AuditScreenTests(MasterHostTestCase):
     def setUp(self):
         super().setUp()
         self.master = self.make_master('audit-master@example.com')
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
         from audit.services import log_event
         log_event(actor=self.master, action='TEST_ACTION_ONE', app_label='accounts', model='user',
                   object_id=1, note='first')
@@ -311,7 +312,7 @@ class OverviewTests(MasterHostTestCase):
     def setUp(self):
         super().setUp()
         self.master = self.make_master('overview-master@example.com')
-        self.client.force_login(self.master)
+        sign_in_master(self.client, self.master)
 
     def test_overview_renders_counts_and_empty_orders_state(self):
         make_seller('ov-seller@example.com', status=SellerProfile.APPROVAL_UNDER_REVIEW)

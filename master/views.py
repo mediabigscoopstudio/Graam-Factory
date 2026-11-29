@@ -4,7 +4,7 @@ from django.views.decorators.http import require_POST
 from django.urls import reverse as reverse_url
 from django_hosts.resolvers import reverse
 
-from accounts.permissions import is_master_user
+from accounts.permissions import MASTER_SESSION_KEY, is_master_session, is_master_user
 from accounts.views import portal_index
 from audit.services import log_event
 from master.templatetags.gf_ui import age
@@ -35,7 +35,7 @@ def admin_login_redirect(request):
 
 
 def login_view(request):
-    if request.user.is_authenticated and is_master_user(request.user):
+    if is_master_session(request):
         return redirect(_master_dashboard_url())
 
     if request.method != 'POST':
@@ -59,6 +59,7 @@ def login_view(request):
     if user is not None and is_master_user(user):
         clear_failures(request, email)
         login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+        request.session[MASTER_SESSION_KEY] = user.pk
         log_event(
             actor=user,
             action='MASTER_LOGIN_SUCCESS',

@@ -27,6 +27,17 @@ def user_roles(user):
     return roles
 
 
+# Set in the session only by the master email-and-password login. A session created any other
+# way (for example by Google sign-in on another host, which can share a cookie domain in
+# production) does not carry this key, so it cannot open the master dashboard.
+MASTER_SESSION_KEY = 'master_password_login_user_id'
+
+
+def is_master_session(request):
+    """True if the request's user is a master user AND signed in through the master password login."""
+    return is_master_user(request.user) and request.session.get(MASTER_SESSION_KEY) == request.user.pk
+
+
 def is_master_user(user):
     """The master dashboard is for superusers with the SUPER_ADMIN staff role. Nothing else.
 

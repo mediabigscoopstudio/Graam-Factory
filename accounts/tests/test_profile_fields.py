@@ -8,7 +8,7 @@ from accounts.services import current_consent, record_consent
 from accounts.validators import validate_e164_phone, validate_gstin, validate_pan
 
 from .base import HostTestCase, host_header
-from .helpers import make_seller, make_staff, make_user
+from .helpers import make_seller, make_staff, make_user, sign_in_master
 from accounts.permissions import SUPER_ADMIN
 
 
@@ -53,14 +53,14 @@ class MaskedPanTests(HostTestCase):
         self.assertIn('pan_masked', model_admin.readonly_fields)
 
     def test_admin_list_page_never_contains_raw_pan(self):
-        self.client.force_login(self.admin_user)
+        sign_in_master(self.client, self.admin_user)
         response = self.client.get('/admin/accounts/sellerprofile/', HTTP_HOST=host_header('master'))
         self.assertEqual(response.status_code, 200)
         self.assertNotContains(response, 'ABCDE1234F')
         self.assertContains(response, '******234F')
 
     def test_admin_detail_page_never_contains_raw_pan(self):
-        self.client.force_login(self.admin_user)
+        sign_in_master(self.client, self.admin_user)
         response = self.client.get(
             f'/admin/accounts/sellerprofile/{self.profile.pk}/change/',
             HTTP_HOST=host_header('master'),

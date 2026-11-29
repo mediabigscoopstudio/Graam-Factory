@@ -9,6 +9,6 @@ class MasterConfig(AppConfig):
         # every other master page, so a staff user who is not a superuser cannot open it.
         from django.contrib import admin
 
-        from accounts.permissions import is_master_user
+        from accounts.permissions import is_master_session
 
-        admin.site.has_permission = lambda request: is_master_user(request.user)
+        admin.site.has_permission = is_master_session
