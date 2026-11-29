@@ -3,7 +3,7 @@ from django.db import IntegrityError, transaction
 from django.test import TestCase
 
 from catalogue.claims import CLAIMS
-from catalogue.gst import ALLOWED_GST_SLABS, validate_gst_rate
+from catalogue.gst import validate_gst_rate
 from catalogue.models import Category, CategoryDocumentRequirement
 from catalogue.services import validate_category_depth
 from catalogue.validators import validate_applies_when, validate_claims
@@ -109,7 +109,7 @@ class ClaimAndGstTests(TestCase):
             with self.subTest(rate=bad), self.assertRaises(ValidationError):
                 validate_gst_rate(bad)
 
-    def test_gst_slab_outside_list_is_allowed_with_warning(self):
-        unusual = max(r for r in range(41) if r not in ALLOWED_GST_SLABS)
-        with self.assertLogs('catalogue.gst', level='WARNING'):
-            validate_gst_rate(unusual)  # must not raise
+    def test_any_whole_percentage_in_range_is_accepted_without_warning(self):
+        with self.assertNoLogs('catalogue.gst', level='WARNING'):
+            for rate in range(0, 41):
+                validate_gst_rate(rate)

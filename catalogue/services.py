@@ -17,22 +17,33 @@ from audit.services import log_action
 
 from . import constants as c
 from .claims import CLAIMS
-from .models import CategoryDocumentRequirement, DocumentType, Product
+from .models import CategoryDocumentRequirement, DocumentType, Product, ProductImage, ProductVariant
 
 PRODUCT_SELLER = 'SELLER'
 PRODUCT_STAFF = 'STAFF'
 PRODUCT_SYSTEM = 'SYSTEM'
 
-# (from, to) -> who may drive the move. Anything not listed is refused.
+# (from, to) -> the roles that may drive the move. Anything not listed is refused.
+# A move is allowed when the actor matches any listed role.
 PRODUCT_TRANSITIONS = {
-    (c.PRODUCT_DRAFT, c.PRODUCT_SUBMITTED): PRODUCT_SELLER,
-    (c.PRODUCT_NEEDS_CHANGES, c.PRODUCT_SUBMITTED): PRODUCT_SELLER,
-    (c.PRODUCT_SUBMITTED, c.PRODUCT_APPROVED): PRODUCT_STAFF,
-    (c.PRODUCT_SUBMITTED, c.PRODUCT_NEEDS_CHANGES): PRODUCT_STAFF,
-    (c.PRODUCT_SUBMITTED, c.PRODUCT_REJECTED): PRODUCT_STAFF,
-    (c.PRODUCT_APPROVED, c.PRODUCT_LIVE): PRODUCT_SELLER,
-    (c.PRODUCT_LIVE, c.PRODUCT_PAUSED): PRODUCT_SYSTEM,
+    (c.PRODUCT_DRAFT, c.PRODUCT_SUBMITTED): {PRODUCT_SELLER},
+    (c.PRODUCT_NEEDS_CHANGES, c.PRODUCT_SUBMITTED): {PRODUCT_SELLER},
+    (c.PRODUCT_SUBMITTED, c.PRODUCT_APPROVED): {PRODUCT_STAFF},
+    (c.PRODUCT_SUBMITTED, c.PRODUCT_NEEDS_CHANGES): {PRODUCT_STAFF},
+    (c.PRODUCT_SUBMITTED, c.PRODUCT_REJECTED): {PRODUCT_STAFF},
+    (c.PRODUCT_APPROVED, c.PRODUCT_LIVE): {PRODUCT_SELLER},
+    # Content edits send a product back for verification before it can be seen.
+    (c.PRODUCT_APPROVED, c.PRODUCT_SUBMITTED): {PRODUCT_SELLER},
+    (c.PRODUCT_LIVE, c.PRODUCT_SUBMITTED): {PRODUCT_SELLER},
+    (c.PRODUCT_PAUSED, c.PRODUCT_SUBMITTED): {PRODUCT_SELLER},
+    # Admin stops and activates a product. Expiry or suspension pauses it automatically.
+    (c.PRODUCT_LIVE, c.PRODUCT_PAUSED): {PRODUCT_STAFF, PRODUCT_SYSTEM},
+    (c.PRODUCT_PAUSED, c.PRODUCT_LIVE): {PRODUCT_STAFF},
 }
+
+# Content can only be edited in these states. Edits in the other states are refused.
+EDITABLE_WITHOUT_RESUBMIT = {c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES}
+EDITABLE_WITH_RESUBMIT = {c.PRODUCT_APPROVED, c.PRODUCT_LIVE, c.PRODUCT_PAUSED}
 
 MODERATION_STAFF_ROLES = (ADMIN, SUPER_ADMIN)
 
@@ -112,20 +123,22 @@ def missing_claim_documents(seller, claims):
     return missing
 
 
-def _check_driver(product, driver, actor):
+def _driver_allows(product, driver, actor, system):
     if driver == PRODUCT_SYSTEM:
-        return
+        # Only internal callers (suspension, expiry) can use the SYSTEM driver.
+        return system
     if driver == PRODUCT_STAFF:
-        if actor is None or actor.staff_role not in MODERATION_STAFF_ROLES:
-            raise PermissionDenied('Only admins can make this product transition.')
-        return
-    # PRODUCT_SELLER
-    if actor is None or actor.pk != product.seller.user_id:
-        raise PermissionDenied('Only the seller can make this product transition.')
+        return actor is not None and actor.staff_role in MODERATION_STAFF_ROLES
+    return actor is not None and actor.pk == product.seller.user_id
+
+
+def _check_driver(product, drivers, actor, system=False):
+    if not any(_driver_allows(product, driver, actor, system) for driver in drivers):
+        raise PermissionDenied('You are not allowed to make this product transition.')
 
 
 def _change_product_status(product, to_status, *, actor, note='', request=None,
-                           precondition=None, extra=None):
+                           precondition=None, extra=None, system=False):
     with transaction.atomic():
         product = Product.objects.select_for_update().get(pk=product.pk)
         from_status = product.status
@@ -133,7 +146,7 @@ def _change_product_status(product, to_status, *, actor, note='', request=None,
         driver = PRODUCT_TRANSITIONS.get((from_status, to_status))
         if driver is None:
             raise InvalidProductTransition(f'Cannot move product from {from_status} to {to_status}.')
-        _check_driver(product, driver, actor)
+        _check_driver(product, driver, actor, system=system)
         if precondition is not None:
             precondition(product)
 
@@ -225,13 +238,24 @@ def _assert_ready_to_submit(product):
         raise ValidationError(problems)
 
 
+def _assert_submit_state(product):
+    if product.status not in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES):
+        raise InvalidProductTransition(
+            f'Only a draft or a product needing changes can be submitted (it is {product.status}).'
+        )
+
+
 def submit_product(product, *, actor, request=None):
+    def precondition(current):
+        _assert_submit_state(current)
+        _assert_ready_to_submit(current)
+
     return _change_product_status(
         product,
         c.PRODUCT_SUBMITTED,
         actor=actor,
         request=request,
-        precondition=_assert_ready_to_submit,
+        precondition=precondition,
     )
 
 
@@ -308,6 +332,7 @@ def pause_products_for(seller=None, seller_category=None, *, actor, reason, requ
                     actor=actor,
                     note=reason,
                     request=request,
+                    system=True,
                 )
             )
     return paused
@@ -331,6 +356,155 @@ def pause_non_compliant_products(seller, *, actor, reason, request=None):
                     actor=actor,
                     note=reason,
                     request=request,
+                    system=True,
                 )
             )
     return paused
+
+
+# ---------------------------------------------------------------------------
+# Seller-only content editing. Admins never edit product content.
+# ---------------------------------------------------------------------------
+
+def _edit_content(product, *, actor, request=None, summary, mutate):
+    """Apply a seller's content change under lock, then resubmit if the product was live or approved.
+
+    `mutate(product)` performs the change and returns a value. Returns (product, value).
+    """
+    with transaction.atomic():
+        product = Product.objects.select_for_update().get(pk=product.pk)
+        if actor is None or actor.pk != product.seller.user_id:
+            raise PermissionDenied('Only the seller can edit this product.')
+        if product.status not in EDITABLE_WITHOUT_RESUBMIT | EDITABLE_WITH_RESUBMIT:
+            raise ValidationError(f'A product in {product.status} cannot be edited right now.')
+
+        value = mutate(product)
+        if product.status in EDITABLE_WITH_RESUBMIT:
+            product = _change_product_status(
+                product,
+                c.PRODUCT_SUBMITTED,
+                actor=actor,
+                note='Content edited; re-verification required.',
+                request=request,
+            )
+        log_action(
+            actor=actor,
+            action='PRODUCT_UPDATED',
+            target=product,
+            after={'summary': summary, 'status': product.status},
+            request=request,
+        )
+        return product, value
+
+
+def update_product(product, *, actor, request=None, **fields):
+    unexpected = set(fields) - PRODUCT_CREATE_FIELDS
+    if unexpected:
+        raise ValidationError(f'Unsupported product fields: {sorted(unexpected)}.')
+
+    def mutate(current):
+        for field, value in fields.items():
+            setattr(current, field, value)
+        current.full_clean()
+        current.save()
+
+    product, _ = _edit_content(
+        product, actor=actor, request=request, summary=sorted(fields), mutate=mutate
+    )
+    return product
+
+
+def save_variant(product, *, actor, request=None, variant=None, **fields):
+    """Create a variant when `variant` is None, otherwise update it. Returns the variant."""
+    if variant is not None and variant.product_id != product.pk:
+        raise ValidationError('That variant belongs to a different product.')
+
+    def mutate(current):
+        target = variant if variant is not None else ProductVariant(product=current)
+        for field, value in fields.items():
+            setattr(target, field, value)
+        target.full_clean()
+        target.save()
+        return target
+
+    _product, saved = _edit_content(
+        product, actor=actor, request=request, summary=['variant:' + str(fields.get('sku', ''))], mutate=mutate
+    )
+    return saved
+
+
+def add_product_image(product, *, actor, file, alt_text, is_primary=False, sort_order=0, request=None):
+    def mutate(current):
+        if is_primary:
+            current.images.filter(is_primary=True).update(is_primary=False)
+        image = ProductImage(
+            product=current,
+            file=file,
+            alt_text=alt_text,
+            is_primary=is_primary,
+            sort_order=sort_order,
+        )
+        image.full_clean()
+        image.save()
+        return image
+
+    _product, image = _edit_content(
+        product, actor=actor, request=request, summary=['image:added'], mutate=mutate
+    )
+    return image
+
+
+def set_primary_image(image, *, actor, request=None):
+    def mutate(current):
+        current.images.filter(is_primary=True).exclude(pk=image.pk).update(is_primary=False)
+        image.is_primary = True
+        image.save()
+        return image
+
+    _product, updated = _edit_content(
+        image.product, actor=actor, request=request, summary=['image:primary'], mutate=mutate
+    )
+    return updated
+
+
+# ---------------------------------------------------------------------------
+# Admin visibility controls. Admins activate or stop a product; they never edit it.
+# ---------------------------------------------------------------------------
+
+def _assert_activatable(product):
+    _assert_publishable(product)
+    problems = []
+    missing = missing_documents(product.seller, product.category)
+    if missing:
+        problems.append('Missing required documents: ' + ', '.join(req.document_type.code for req in missing) + '.')
+    bad_claims = missing_claim_documents(product.seller, product.claims)
+    if bad_claims:
+        problems.append('Claims without a valid supporting document: ' + ', '.join(bad_claims) + '.')
+    if problems:
+        raise ValidationError(problems)
+
+
+def activate_product(product, *, actor, request=None):
+    """Staff: PAUSED back to LIVE (Active). Refused until the seller's documents are valid again."""
+    return _change_product_status(
+        product,
+        c.PRODUCT_LIVE,
+        actor=actor,
+        request=request,
+        precondition=_assert_activatable,
+        extra={'live_at': timezone.now()},
+    )
+
+
+def stop_product(product, *, actor, reason, request=None):
+    """Staff: LIVE to PAUSED. A reason is required so the seller knows why."""
+    if not reason or not reason.strip():
+        raise ValidationError('A reason is required to stop a product.')
+    return _change_product_status(
+        product,
+        c.PRODUCT_PAUSED,
+        actor=actor,
+        note=reason,
+        request=request,
+    )
+

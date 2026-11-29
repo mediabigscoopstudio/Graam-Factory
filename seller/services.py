@@ -109,9 +109,16 @@ def upload_document(seller, document_type, file, *, actor, seller_category=None,
         return document
 
 
-def submit_documents(seller, *, actor, request=None):
-    """DRAFT to DOCS_SUBMITTED, once the whole-seller mandatory documents are on file."""
+def submit_documents(seller, *, actor, declaration_accepted, request=None):
+    """Seller taps approve on the declaration. Submission goes straight to UNDER_REVIEW.
+
+    Moves DRAFT to DOCS_SUBMITTED to UNDER_REVIEW in one transaction, once the
+    whole-seller mandatory documents are on file. The declaration must be accepted;
+    the seller's acceptance is recorded in the audit log.
+    """
     _require_seller(seller, actor)
+    if not declaration_accepted:
+        raise ValidationError('Please read the declaration and accept it to submit your documents.')
     present = set(
         SellerDocument.objects.filter(
             seller=seller,
@@ -127,7 +134,43 @@ def submit_documents(seller, *, actor, request=None):
     missing = [code for code in WHOLE_SELLER_MANDATORY if code not in present]
     if missing:
         raise ValidationError(f'Missing required documents: {", ".join(missing)}.')
-    return transition_seller(seller, SellerProfile.APPROVAL_DOCS_SUBMITTED, actor=actor, request=request)
+
+    with transaction.atomic():
+        seller = transition_seller(
+            seller,
+            SellerProfile.APPROVAL_DOCS_SUBMITTED,
+            actor=actor,
+            note='Seller accepted the declaration.',
+            request=request,
+        )
+        return transition_seller(
+            seller,
+            SellerProfile.APPROVAL_UNDER_REVIEW,
+            actor=actor,
+            note='Submitted for review automatically.',
+            request=request,
+        )
+
+
+def start_document_review(document, *, actor, request=None):
+    """Staff picks up an uploaded document: UPLOADED to UNDER_REVIEW."""
+    _require_staff(actor)
+    if document.status != SellerDocument.UPLOADED:
+        raise ValidationError(f'Only an uploaded document can be picked up for review (it is {document.status}).')
+    with transaction.atomic():
+        document = SellerDocument.objects.select_for_update().get(pk=document.pk)
+        before = document.status
+        document.status = SellerDocument.UNDER_REVIEW
+        document.save(update_fields=['status'])
+        log_action(
+            actor=actor,
+            action='SELLER_DOCUMENT_REVIEW_STARTED',
+            target=document,
+            before={'status': before},
+            after={'status': SellerDocument.UNDER_REVIEW},
+            request=request,
+        )
+        return document
 
 
 def review_document(document, *, actor, decision, reason='', request=None):

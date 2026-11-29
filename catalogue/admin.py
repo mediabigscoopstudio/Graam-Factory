@@ -10,7 +10,7 @@ from .models import (
     ProductImage,
     ProductVariant,
 )
-from .services import moderate_product
+from .services import activate_product, moderate_product, stop_product
 
 
 @admin.register(DocumentType)
@@ -36,39 +36,84 @@ class CategoryAdmin(admin.ModelAdmin):
 
 
 class ProductVariantInline(admin.TabularInline):
+    """Read-only: variants are edited by the seller only."""
+
     model = ProductVariant
     extra = 0
+    can_delete = False
+
+    def get_readonly_fields(self, request, obj=None):
+        return [f.name for f in self.model._meta.fields]
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 class ProductImageInline(admin.TabularInline):
+    """Read-only: images are managed by the seller only."""
+
     model = ProductImage
     extra = 0
+    can_delete = False
+
+    def get_readonly_fields(self, request, obj=None):
+        return [f.name for f in self.model._meta.fields if f.name != 'id']
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Product)
 class ProductAdmin(admin.ModelAdmin):
+    """Admins verify and show or hide products. They never edit product content.
+
+    Allowed here: moderation decisions (approve, needs changes, reject),
+    activate (paused to active) and stop (active to paused). Everything else is read-only.
+    """
+
     list_display = ['title', 'seller', 'category', 'status', 'live_at', 'updated_at']
     list_filter = ['status', 'category']
     search_fields = ['title', 'seller__user__email']
-    # Status changes only through catalogue.services. The actions below call them.
-    readonly_fields = ['status', 'slug', 'rejection_reason', 'moderated_by', 'moderated_at', 'live_at']
+    readonly_fields = [f.name for f in Product._meta.fields]
     inlines = [ProductVariantInline, ProductImageInline]
-    actions = ['approve_for_listing']
+    actions = ['approve_for_listing', 'activate_products', 'stop_products']
 
-    @admin.action(description='Approve selected products (moderation)')
+    @admin.action(description='Approve selected products (verification)')
     def approve_for_listing(self, request, queryset):
-        approved, refused = 0, 0
+        self._run(request, queryset, lambda p: moderate_product(
+            p, actor=request.user, decision=c.PRODUCT_APPROVED, request=request), 'approved')
+
+    @admin.action(description='Activate selected products (paused to active)')
+    def activate_products(self, request, queryset):
+        self._run(request, queryset, lambda p: activate_product(p, actor=request.user, request=request), 'activated')
+
+    @admin.action(description='Stop selected products (active to paused)')
+    def stop_products(self, request, queryset):
+        self._run(request, queryset, lambda p: stop_product(
+            p, actor=request.user, reason='Stopped by admin pending verification.', request=request), 'stopped')
+
+    def _run(self, request, queryset, operation, verb):
+        done, refused = 0, 0
         for product in queryset:
             try:
-                moderate_product(product, actor=request.user, decision=c.PRODUCT_APPROVED, request=request)
-                approved += 1
+                operation(product)
+                done += 1
             except (PermissionDenied, ValidationError):
                 refused += 1
-        if approved:
-            self.message_user(request, f'{approved} product(s) approved.', messages.SUCCESS)
+        if done:
+            self.message_user(request, f'{done} product(s) {verb}.', messages.SUCCESS)
         if refused:
-            self.message_user(request, f'{refused} product(s) could not be approved.', messages.WARNING)
+            self.message_user(request, f'{refused} product(s) could not be {verb}.', messages.WARNING)
 
     def has_add_permission(self, request):
         # Products are created by sellers through the seller portal, not in admin.
+        return False
+
+    def has_delete_permission(self, request, obj=None):
         return False

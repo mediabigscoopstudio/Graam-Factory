@@ -224,18 +224,38 @@ class ReviewAndSubmitTests(PrivateMediaMixin, TestCase):
     def test_submit_refused_until_whole_seller_documents_exist(self):
         self._upload(self.pan)
         with self.assertRaises(ValidationError):
-            services.submit_documents(self.profile, actor=self.owner)
+            services.submit_documents(self.profile, actor=self.owner, declaration_accepted=True)
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_DRAFT)
 
-    def test_submit_moves_draft_to_docs_submitted(self):
+    def test_submit_refused_without_accepting_the_declaration(self):
         for document_type in (self.pan, self.bank, self.address):
             self._upload(document_type, name=f'{document_type.code}.pdf')
-        submitted = services.submit_documents(self.profile, actor=self.owner)
-        self.assertEqual(submitted.approval_status, SellerProfile.APPROVAL_DOCS_SUBMITTED)
+        with self.assertRaises(ValidationError):
+            services.submit_documents(self.profile, actor=self.owner, declaration_accepted=False)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_DRAFT)
+
+    def test_accepting_the_declaration_goes_straight_to_under_review(self):
+        for document_type in (self.pan, self.bank, self.address):
+            self._upload(document_type, name=f'{document_type.code}.pdf')
+        submitted = services.submit_documents(self.profile, actor=self.owner, declaration_accepted=True)
+        self.assertEqual(submitted.approval_status, SellerProfile.APPROVAL_UNDER_REVIEW)
 
     def test_only_the_seller_can_submit(self):
         for document_type in (self.pan, self.bank, self.address):
             self._upload(document_type, name=f'{document_type.code}.pdf')
         with self.assertRaises(PermissionDenied):
-            services.submit_documents(self.profile, actor=self.admin)
+            services.submit_documents(self.profile, actor=self.admin, declaration_accepted=True)
+
+    def test_staff_can_pick_up_an_uploaded_document(self):
+        document = self._upload(self.pan)
+        picked = services.start_document_review(document, actor=self.admin)
+        self.assertEqual(picked.status, SellerDocument.UNDER_REVIEW)
+        approved = services.review_document(picked, actor=self.admin, decision=SellerDocument.APPROVED)
+        self.assertEqual(approved.status, SellerDocument.APPROVED)
+
+    def test_seller_cannot_pick_up_a_document_for_review(self):
+        document = self._upload(self.pan)
+        with self.assertRaises(PermissionDenied):
+            services.start_document_review(document, actor=self.owner)

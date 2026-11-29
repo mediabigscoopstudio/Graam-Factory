@@ -2,7 +2,7 @@ from django.contrib import admin, messages
 from django.core.exceptions import PermissionDenied, ValidationError
 
 from .models import SellerCategory, SellerDocument, ShipFromAddress, Stock
-from .services import review_document, set_seller_category_status
+from .services import review_document, set_seller_category_status, start_document_review
 
 
 @admin.register(SellerCategory)
@@ -64,7 +64,21 @@ class SellerDocumentAdmin(admin.ModelAdmin):
         'uploaded_at',
     ]
     fields = readonly_fields
-    actions = ['approve_documents']
+    actions = ['start_review', 'approve_documents']
+
+    @admin.action(description='Start review of selected documents')
+    def start_review(self, request, queryset):
+        started, refused = 0, 0
+        for document in queryset:
+            try:
+                start_document_review(document, actor=request.user, request=request)
+                started += 1
+            except (PermissionDenied, ValidationError):
+                refused += 1
+        if started:
+            self.message_user(request, f'{started} document(s) moved to review.', messages.SUCCESS)
+        if refused:
+            self.message_user(request, f'{refused} document(s) could not be picked up.', messages.WARNING)
 
     @admin.action(description='Approve selected documents')
     def approve_documents(self, request, queryset):

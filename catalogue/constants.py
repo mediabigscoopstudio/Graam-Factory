@@ -18,8 +18,8 @@ PRODUCT_STATUS_CHOICES = [
     (PRODUCT_NEEDS_CHANGES, 'Needs changes'),
     (PRODUCT_APPROVED, 'Approved'),
     (PRODUCT_REJECTED, 'Rejected'),
-    (PRODUCT_LIVE, 'Live'),
-    (PRODUCT_PAUSED, 'Paused'),
+    (PRODUCT_LIVE, 'Active (live)'),
+    (PRODUCT_PAUSED, 'Paused (stopped)'),
     (PRODUCT_ARCHIVED, 'Archived'),
 ]
 
