@@ -10,6 +10,7 @@ __pycache__/
 # Django
 staticfiles/
 media/
+private_media/
 *.sqlite3
 
 # macOS

@@ -165,6 +165,10 @@ STATIC_ROOT = BASE_DIR / 'staticfiles'
 MEDIA_URL = '/media/'
 MEDIA_ROOT = BASE_DIR / 'media'
 
+# Private, non-public file storage (seller KYC documents). Never under MEDIA_ROOT,
+# which is served publicly. See seller/storage.py.
+PRIVATE_MEDIA_ROOT = BASE_DIR / 'private_media'
+
 
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
