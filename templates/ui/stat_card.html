@@ -1,0 +1,6 @@
+{% comment %}Stat tile. Params: label, value, hint, href, tone (pink|lime|green).{% endcomment %}
+{% if href %}<a class="gf-card gf-stat{% if tone %} gf-stat-tone-{{ tone }}{% endif %}" href="{{ href }}">{% else %}<div class="gf-card gf-stat{% if tone %} gf-stat-tone-{{ tone }}{% endif %}">{% endif %}
+  <span class="gf-stat-label">{{ label }}</span>
+  <span class="gf-stat-value">{{ value }}</span>
+  {% if hint %}<span class="gf-stat-hint">{{ hint }}</span>{% endif %}
+{% if href %}</a>{% else %}</div>{% endif %}

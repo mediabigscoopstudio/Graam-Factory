@@ -1,0 +1,12 @@
+{% comment %}Confirm dialog. Params: id, title, body, confirm_label, form (id of the form to submit), tone (lime|pink|ink).
+The trigger is a button with data-gf-dialog="{{ id }}". Without JavaScript the trigger still submits its form directly.{% endcomment %}
+<dialog id="{{ id }}" class="gf-dialog" aria-labelledby="{{ id }}-title">
+  <div class="gf-dialog-body">
+    <h2 id="{{ id }}-title">{{ title }}</h2>
+    <p>{{ body }}</p>
+    <div class="gf-dialog-actions">
+      <button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button>
+      <button type="submit" class="gf-btn gf-btn--{{ tone|default:'lime' }}" form="{{ form }}">{{ confirm_label }}</button>
+    </div>
+  </div>
+</dialog>

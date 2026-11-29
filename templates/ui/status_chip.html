@@ -1,0 +1,2 @@
+{% comment %}Status chip. Params: status (code), label (text). Always shows the text label.{% endcomment %}
+{% load gf_ui %}<span class="gf-chip gf-chip--{{ status|chip_variant }}">{{ label }}</span>

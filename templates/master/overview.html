@@ -1,0 +1,97 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Platform health" title="Overview" subtitle="Everything here comes from the database. Figures for orders and payments appear once those parts of the platform are built." %}
+
+<section class="gf-grid gf-grid--stats" aria-label="Sellers by status">
+  {% for card in status_cards %}
+    {% include "ui/stat_card.html" with label=card.label value=card.count href=card.href %}
+  {% endfor %}
+</section>
+
+<section class="gf-grid gf-grid--stats" style="margin-top:20px;" aria-label="Queues">
+  {% include "ui/stat_card.html" with label="Sellers waiting for review" value=waiting_sellers_count href=waiting_href hint=waiting_hint tone="pink" %}
+  {% include "ui/stat_card.html" with label="Products waiting for moderation" value=waiting_products_count href=products_href hint=products_hint tone="lime" %}
+  {% include "ui/stat_card.html" with label="Documents expiring in 30 days" value=expiring_documents_count hint="Approved documents with an expiry date in the next 30 days" %}
+  {% include "ui/stat_card.html" with label="Sellers suspended" value=suspended_sellers_count href=suspended_href hint="Their live products are paused" tone="green" %}
+</section>
+
+<section class="gf-grid gf-grid--two" style="margin-top:28px;">
+  <div class="gf-card gf-card--flush">
+    <div class="gf-card-head">
+      <h2>Needs your attention</h2>
+      <span class="gf-card-subtitle">Oldest first</span>
+    </div>
+    <div class="gf-table-wrap">
+      <table class="gf-table">
+        <caption class="sr-only">Sellers waiting for review, oldest first</caption>
+        <thead><tr><th scope="col">Seller</th><th scope="col">Status</th><th scope="col">Waiting</th></tr></thead>
+        <tbody>
+          {% for seller in attention_sellers %}
+          <tr>
+            <td><a class="gf-row-link" href="{% url 'seller_detail' seller.pk %}">{{ seller.business_name|default:seller.user.email }}</a></td>
+            <td>{% include "ui/status_chip.html" with status=seller.approval_status label=seller.get_approval_status_display %}</td>
+            <td>{{ seller.updated_at|age }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="3" class="gf-muted">No sellers are waiting for review.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div class="gf-card-head" style="border-top:var(--border);margin:0;padding:16px 20px;">
+      <h2>Products to moderate</h2>
+    </div>
+    <div class="gf-table-wrap">
+      <table class="gf-table">
+        <caption class="sr-only">Products waiting for moderation, oldest first</caption>
+        <thead><tr><th scope="col">Product</th><th scope="col">Seller</th><th scope="col">Waiting</th></tr></thead>
+        <tbody>
+          {% for product in attention_products %}
+          <tr>
+            <td><a class="gf-row-link" href="{% url 'product_detail' product.pk %}">{{ product.title }}</a></td>
+            <td>{{ product.seller.business_name|default:product.seller.user.email }}</td>
+            <td>{{ product.updated_at|age }}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="3" class="gf-muted">No products are waiting for moderation.</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <div class="gf-stack">
+    <div class="gf-card">
+      <div class="gf-card-head"><h2>Orders and payments</h2></div>
+      {% include "ui/empty_state.html" with title="Not built yet" body="Order volume, revenue and payouts will show here once checkout and Razorpay Route are live. No figures are shown until then." %}
+    </div>
+
+  </div>
+</section>
+
+<section class="gf-stack" style="margin-top:28px;">
+    <div class="gf-card gf-card--flush">
+      <div class="gf-card-head"><h2>Recent activity</h2></div>
+      <div class="gf-table-wrap">
+        <table class="gf-table">
+          <caption class="sr-only">Last 15 audit entries</caption>
+          <thead><tr><th scope="col">When</th><th scope="col">Who</th><th scope="col">Action</th><th scope="col">Object</th></tr></thead>
+          <tbody>
+            {% for row in recent_activity %}
+            <tr>
+              <td>{{ row.created_at|date:"d M, H:i" }}</td>
+              <td>{{ row.actor.email|default:"system" }}</td>
+              <td class="gf-mono">{{ row.action }}</td>
+              <td>{{ row.target_model }} #{{ row.target_id }}</td>
+            </tr>
+            {% empty %}
+            <tr><td colspan="4" class="gf-muted">No activity yet.</td></tr>
+            {% endfor %}
+          </tbody>
+        </table>
+      </div>
+      <div class="gf-pagination"><a href="{% url 'audit_list' %}">Open the full audit log</a></div>
+    </div>
+</section>
+{% endblock %}

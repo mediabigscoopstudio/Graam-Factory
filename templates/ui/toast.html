@@ -1,0 +1,5 @@
+{% comment %}Toast for one Django message. Params: message (the message object).{% endcomment %}
+<div class="gf-toast gf-toast--{% if message.tags == 'error' %}error{% elif message.tags == 'warning' %}warning{% elif message.tags == 'success' %}success{% else %}info{% endif %}" role="{% if message.tags == 'error' %}alert{% else %}status{% endif %}">
+  <span>{{ message }}</span>
+  <button type="button" class="gf-toast-close" data-gf-close aria-label="Dismiss message">×</button>
+</div>

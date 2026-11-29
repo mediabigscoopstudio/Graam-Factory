@@ -1,0 +1,7 @@
+{% comment %}Form field. Param: field (a BoundField).{% endcomment %}
+<div class="gf-field">
+  <label for="{{ field.id_for_label }}">{{ field.label }}</label>
+  {{ field }}
+  {% if field.help_text %}<span class="gf-help gf-muted">{{ field.help_text }}</span>{% endif %}
+  {% if field.errors %}<ul class="gf-errorlist">{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+</div>

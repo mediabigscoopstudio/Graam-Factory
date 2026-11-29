@@ -1,0 +1,86 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Design system" title="Component library" subtitle="Every shared component in one place, for design review. Sample data only." %}
+
+<div class="gf-stack">
+  <section class="gf-card" aria-labelledby="buttons-h">
+    <div class="gf-card-head"><h2 id="buttons-h">Buttons</h2><span class="gf-card-subtitle">Every button has a text label. Focus is a 3px pink ring.</span></div>
+    <div class="gf-btn-row">
+      {% include "ui/button.html" with label="Default" %}
+      {% include "ui/button.html" with label="Approve" variant="lime" %}
+      {% include "ui/button.html" with label="Reject" variant="ink" %}
+      {% include "ui/button.html" with label="Green" variant="green" %}
+      {% include "ui/button.html" with label="Pink" variant="pink" %}
+      {% include "ui/button.html" with label="Ghost" variant="ghost" %}
+      {% include "ui/button.html" with label="Small" variant="lime" small=True %}
+      {% include "ui/button.html" with label="Disabled" disabled=True %}
+      {% include "ui/button.html" with label="Open dialog" variant="pink" dialog="dlg-sample" %}
+    </div>
+  </section>
+
+  <section class="gf-card" aria-labelledby="chips-h">
+    <div class="gf-card-head"><h2 id="chips-h">Status chips</h2><span class="gf-card-subtitle">Same chip for sellers, categories, documents and products. Text is always shown.</span></div>
+    <div class="gf-btn-row">
+      {% for code, label in sample_statuses %}{% include "ui/status_chip.html" with status=code label=label %}{% endfor %}
+      {% include "ui/status_chip.html" with status="SUBMITTED" label="Submitted" %}
+      {% include "ui/status_chip.html" with status="NEEDS_CHANGES" label="Needs changes" %}
+      {% include "ui/status_chip.html" with status="LIVE" label="Active (live)" %}
+      {% include "ui/status_chip.html" with status="PAUSED" label="Paused (stopped)" %}
+      {% include "ui/status_chip.html" with status="EXPIRED" label="Expired" %}
+    </div>
+  </section>
+
+  <section aria-labelledby="stats-h">
+    <h2 id="stats-h" style="margin-bottom:16px;">Stat cards</h2>
+    <div class="gf-grid gf-grid--stats">
+      {% include "ui/stat_card.html" with label="Waiting for review" value=12 hint="Oldest 4 days" tone="pink" href="#" %}
+      {% include "ui/stat_card.html" with label="Approved" value=140 hint="All time" %}
+      {% include "ui/stat_card.html" with label="Live products" value=58 hint="Visible to shoppers" tone="green" %}
+    </div>
+  </section>
+
+  <section class="gf-card" aria-labelledby="table-h">
+    <div class="gf-card-head"><h2 id="table-h">Data table and filter bar</h2></div>
+    <form class="gf-filters" aria-label="Sample filters">
+      <div class="gf-field"><label for="s-q">Search</label><input class="gf-input" id="s-q" name="q"></div>
+      <div class="gf-field"><label for="s-st">Status</label><select class="gf-select" id="s-st"><option>All statuses</option></select></div>
+      <div class="gf-field" style="flex:0 0 auto;min-width:0;"><span class="gf-label" aria-hidden="true">&nbsp;</span><button class="gf-btn gf-btn--lime" type="submit">Apply</button></div>
+    </form>
+    <div class="gf-table-wrap">
+      <table class="gf-table">
+        <caption class="sr-only">Sample table</caption>
+        <thead><tr><th scope="col">Seller</th><th scope="col">Status</th><th scope="col" class="gf-table-num">Products</th></tr></thead>
+        <tbody>
+          <tr><td>Jhansi Pickle Collective</td><td>{% include "ui/status_chip.html" with status="UNDER_REVIEW" label="Under review" %}</td><td class="gf-table-num">4</td></tr>
+          <tr><td>Bundelkhand Weavers SHG</td><td>{% include "ui/status_chip.html" with status="APPROVED" label="Approved" %}</td><td class="gf-table-num">12</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <section aria-labelledby="empty-h">
+    <h2 id="empty-h" style="margin-bottom:16px;">Empty state</h2>
+    {% include "ui/empty_state.html" with title="Not built yet" body="Shown where a figure depends on a feature that is not live. No fake numbers." %}
+  </section>
+
+  <section class="gf-card" aria-labelledby="form-h">
+    <div class="gf-card-head"><h2 id="form-h">Form field and sticker</h2></div>
+    <div class="gf-grid gf-grid--two">
+      <div class="gf-field"><label for="f-r">Reason for the seller</label><textarea class="gf-textarea" id="f-r" name="r"></textarea><span class="gf-help gf-muted">Shown to the seller in plain words.</span></div>
+      <p>Coming later <span class="gf-sticker">Soon</span></p>
+    </div>
+  </section>
+
+  <section aria-labelledby="toast-h">
+    <h2 id="toast-h" style="margin-bottom:16px;">Toasts</h2>
+    <div class="gf-stack">
+      <div class="gf-toast gf-toast--success">Saved. <button type="button" class="gf-toast-close" data-gf-close aria-label="Dismiss message">×</button></div>
+      <div class="gf-toast gf-toast--error" role="alert">Could not approve: documents are missing. <button type="button" class="gf-toast-close" data-gf-close aria-label="Dismiss message">×</button></div>
+    </div>
+  </section>
+</div>
+
+{% include "ui/confirm_dialog.html" with id="dlg-sample" title="Sample action?" body="Confirm to run the action. Cancel changes nothing." confirm_label="Confirm" form="sample-form" tone="pink" %}
+<form id="sample-form" method="get" action="{% url 'ui' %}"></form>
+{% endblock %}

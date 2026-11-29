@@ -1,0 +1,214 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Seller" title=seller.business_name|default:seller.user.email subtitle="Verify documents and categories here. Sellers edit their own details and products." %}
+
+<div class="gf-grid gf-grid--two">
+  <div class="gf-stack">
+
+    <section class="gf-card" aria-labelledby="identity-heading">
+      <div class="gf-card-head"><h2 id="identity-heading">Identity</h2>{% include "ui/status_chip.html" with status=seller.approval_status label=seller.get_approval_status_display %}</div>
+      <dl class="gf-dl">
+        <dt>Business</dt><dd>{{ seller.business_name|default:"—" }}</dd>
+        <dt>Legal name</dt><dd>{{ seller.legal_name|default:"—" }}</dd>
+        <dt>Entity type</dt><dd>{{ seller.get_entity_type_display|default:"—" }}</dd>
+        <dt>PAN</dt><dd class="gf-mono">{{ pan_masked|default:"—" }}</dd>
+        <dt>GSTIN</dt><dd class="gf-mono">{{ seller.gstin|default:"—" }}</dd>
+        <dt>Phone</dt><dd>{{ seller.phone|default:"—" }}{% if seller.phone_verified_at %} <span class="gf-muted">(verified)</span>{% endif %}</dd>
+        <dt>Email</dt><dd>{{ seller.user.email }}</dd>
+        <dt>Approved</dt><dd>{% if seller.approved_at %}{{ seller.approved_at|date:"d M Y" }} by {{ seller.approved_by.email|default:"—" }}{% else %}Not yet{% endif %}</dd>
+      </dl>
+    </section>
+
+    <section class="gf-card" aria-labelledby="addresses-heading">
+      <div class="gf-card-head"><h2 id="addresses-heading">Ship-from addresses</h2></div>
+      {% for address in addresses %}
+        <p>{{ address.label }}{% if address.is_default %} <span class="gf-chip gf-chip--lime">Default</span>{% endif %}<br><span class="gf-muted">{{ address.line1 }}, {{ address.city }}, {{ address.state }} {{ address.pincode }}</span></p>
+      {% empty %}
+        <p class="gf-muted">No ship-from address yet.</p>
+      {% endfor %}
+    </section>
+  </div>
+
+  <div class="gf-stack">
+    <section class="gf-card" aria-labelledby="decision-heading">
+      <div class="gf-card-head"><h2 id="decision-heading">Seller decision</h2></div>
+      {% if seller_actions %}
+      <div class="gf-action-stack">
+        {% for action in seller_actions %}
+          <div class="gf-action">
+            <button type="button" class="gf-btn gf-btn--{{ action.tone }}" data-gf-dialog="dlg-seller-{{ action.to|lower }}">{{ action.label }}</button>
+          </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <p class="gf-muted">No staff decision is open at this stage. The seller moves forward by accepting the declaration.</p>
+      {% endif %}
+    </section>
+
+    <section class="gf-card" aria-labelledby="timeline-heading">
+      <div class="gf-card-head"><h2 id="timeline-heading">Timeline</h2><span class="gf-card-subtitle">Latest 60 events</span></div>
+      <ol class="gf-timeline">
+        {% for row in timeline %}
+        <li>
+          <strong class="gf-mono">{{ row.action }}</strong><br>
+          <span class="gf-muted">{{ row.created_at|date:"d M Y, H:i" }} · {{ row.actor.email|default:"system" }}</span>
+          {% if row.note %}<br>{{ row.note }}{% endif %}
+        </li>
+        {% empty %}
+        <li class="gf-muted">Nothing recorded yet.</li>
+        {% endfor %}
+      </ol>
+    </section>
+  </div>
+</div>
+<div class="gf-stack" style="margin-top:28px;">
+    <section class="gf-card gf-card--flush" aria-labelledby="documents-heading">
+      <div class="gf-card-head"><h2 id="documents-heading">Documents</h2><span class="gf-card-subtitle">Current version per type. Older versions are kept.</span></div>
+      <div class="gf-table-wrap">
+        <table class="gf-table">
+          <caption class="sr-only">Documents for this seller</caption>
+          <thead><tr><th scope="col">Type</th><th scope="col">Scope</th><th scope="col">Expires</th><th scope="col">Review</th><th scope="col">Actions</th></tr></thead>
+          <tbody>
+          {% for group in document_groups %}
+            {% with doc=group.current %}
+            {% if doc %}
+            <tr>
+              <td>{{ group.document_type.label }}<br><span class="gf-mono gf-muted">{{ group.document_type.code }}</span></td>
+              <td>{% if doc.seller_category %}{{ doc.seller_category.category.name }}{% else %}Whole seller{% endif %}</td>
+              <td>{{ doc.expires_on|date:"d M Y"|default:"—" }}</td>
+              <td>{% include "ui/status_chip.html" with status=doc.status label=doc.get_status_display %}</td>
+              <td>
+                <div class="gf-btn-row">
+                  <a class="gf-btn gf-btn--small gf-btn--ghost" href="{% url 'document_file' doc.pk %}" target="_blank" rel="noopener">View file</a>
+                  {% if doc.status == "UPLOADED" %}
+                  <form class="gf-form-inline" method="post" action="{% url 'document_review_action' seller.pk doc.pk %}">{% csrf_token %}
+                    <input type="hidden" name="decision" value="pickup">
+                    <button class="gf-btn gf-btn--small" type="submit">Start review</button>
+                  </form>
+                  {% endif %}
+                  {% if doc.status == "UPLOADED" or doc.status == "UNDER_REVIEW" %}
+                  <button type="button" class="gf-btn gf-btn--small gf-btn--lime" data-gf-dialog="dlg-doc-approve-{{ doc.pk }}">Approve</button>
+                  <button type="button" class="gf-btn gf-btn--small gf-btn--ink" data-gf-dialog="dlg-doc-reject-{{ doc.pk }}">Reject</button>
+                  {% endif %}
+                </div>
+              </td>
+            </tr>
+            {% else %}
+            <tr>
+              <td>{{ group.document_type.label }}</td>
+              <td colspan="2" class="gf-muted">No current version</td>
+              <td colspan="2" class="gf-muted">Waiting for upload</td>
+            </tr>
+            {% endif %}
+            {% endwith %}
+          {% empty %}
+            <tr><td colspan="5">{% include "ui/empty_state.html" with title="No documents yet" body="The seller has not uploaded anything." %}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="gf-card gf-card--flush" aria-labelledby="categories-heading">
+      <div class="gf-card-head"><h2 id="categories-heading">Categories</h2></div>
+      <div class="gf-table-wrap">
+        <table class="gf-table">
+          <caption class="sr-only">Categories this seller applied for</caption>
+          <thead><tr><th scope="col">Category</th><th scope="col">Status</th><th scope="col">Actions</th></tr></thead>
+          <tbody>
+          {% for row in category_rows %}
+            <tr>
+              <td>{{ row.sc.category.name }}</td>
+              <td>{% include "ui/status_chip.html" with status=row.sc.status label=row.sc.get_status_display %}</td>
+              <td>
+                <div class="gf-btn-row">
+                {% for action in row.actions %}
+                  <button type="button" class="gf-btn gf-btn--small gf-btn--{{ action.tone }}" data-gf-dialog="dlg-cat-{{ row.sc.pk }}-{{ action.to|lower }}">{{ action.label }}</button>
+                {% empty %}
+                  <span class="gf-muted">No staff step from this status</span>
+                {% endfor %}
+                </div>
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="3">{% include "ui/empty_state.html" with title="No categories yet" body="The seller has not picked a category." %}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+</div>
+{% endblock %}
+
+{% block dialogs %}
+{# Every action form and its dialog. Forms are submitted by the dialog's confirm button, through the form attribute. #}
+
+{% for action in seller_actions %}
+  <form id="form-seller-{{ action.to|lower }}" method="post" action="{% url 'seller_status_action' seller.pk %}">{% csrf_token %}
+    <input type="hidden" name="to_status" value="{{ action.to }}">
+  </form>
+  <dialog id="dlg-seller-{{ action.to|lower }}" class="gf-dialog" aria-labelledby="dlg-seller-{{ action.to|lower }}-title">
+    <div class="gf-dialog-body">
+      <h2 id="dlg-seller-{{ action.to|lower }}-title">{{ action.label }}?</h2>
+      <label class="gf-field" for="reason-seller-{{ action.to|lower }}">
+        <span>{% if action.to == "NEEDS_INFO" %}Message to the seller (required){% elif action.note_required %}Reason (required){% else %}Note (optional){% endif %}</span>
+        <textarea class="gf-textarea" id="reason-seller-{{ action.to|lower }}" name="reason" form="form-seller-{{ action.to|lower }}"{% if action.note_required %} required{% endif %}></textarea>
+      </label>
+      <div class="gf-dialog-actions">
+        <button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button>
+        <button type="submit" class="gf-btn gf-btn--{{ action.tone }}" form="form-seller-{{ action.to|lower }}">{{ action.label }}</button>
+      </div>
+    </div>
+  </dialog>
+{% endfor %}
+
+{% for group in document_groups %}{% with doc=group.current %}{% if doc %}{% if doc.status == "UPLOADED" or doc.status == "UNDER_REVIEW" %}
+  <form id="form-doc-approve-{{ doc.pk }}" method="post" action="{% url 'document_review_action' seller.pk doc.pk %}">{% csrf_token %}<input type="hidden" name="decision" value="APPROVED"></form>
+  <dialog id="dlg-doc-approve-{{ doc.pk }}" class="gf-dialog" aria-labelledby="dlg-doc-approve-{{ doc.pk }}-title">
+    <div class="gf-dialog-body">
+      <h2 id="dlg-doc-approve-{{ doc.pk }}-title">Approve {{ group.document_type.label }}?</h2>
+      <p>The document will count towards the seller's requirements until its expiry date.</p>
+      <div class="gf-dialog-actions">
+        <button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button>
+        <button type="submit" class="gf-btn gf-btn--lime" form="form-doc-approve-{{ doc.pk }}">Approve document</button>
+      </div>
+    </div>
+  </dialog>
+
+  <form id="form-doc-reject-{{ doc.pk }}" method="post" action="{% url 'document_review_action' seller.pk doc.pk %}">{% csrf_token %}<input type="hidden" name="decision" value="REJECTED"></form>
+  <dialog id="dlg-doc-reject-{{ doc.pk }}" class="gf-dialog" aria-labelledby="dlg-doc-reject-{{ doc.pk }}-title">
+    <div class="gf-dialog-body">
+      <h2 id="dlg-doc-reject-{{ doc.pk }}-title">Reject {{ group.document_type.label }}?</h2>
+      <label class="gf-field" for="reason-doc-{{ doc.pk }}">
+        <span>Reason the seller will see (required)</span>
+        <textarea class="gf-textarea" id="reason-doc-{{ doc.pk }}" name="reason" form="form-doc-reject-{{ doc.pk }}" required></textarea>
+      </label>
+      <div class="gf-dialog-actions">
+        <button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button>
+        <button type="submit" class="gf-btn gf-btn--ink" form="form-doc-reject-{{ doc.pk }}">Reject document</button>
+      </div>
+    </div>
+  </dialog>
+{% endif %}{% endif %}{% endwith %}{% endfor %}
+
+{% for row in category_rows %}{% for action in row.actions %}
+  <form id="form-cat-{{ row.sc.pk }}-{{ action.to|lower }}" method="post" action="{% url 'seller_category_action' seller.pk row.sc.pk %}">{% csrf_token %}
+    <input type="hidden" name="to_status" value="{{ action.to }}">
+  </form>
+  <dialog id="dlg-cat-{{ row.sc.pk }}-{{ action.to|lower }}" class="gf-dialog" aria-labelledby="dlg-cat-{{ row.sc.pk }}-{{ action.to|lower }}-title">
+    <div class="gf-dialog-body">
+      <h2 id="dlg-cat-{{ row.sc.pk }}-{{ action.to|lower }}-title">{{ action.label }}: {{ row.sc.category.name }}?</h2>
+      <label class="gf-field" for="reason-cat-{{ row.sc.pk }}-{{ action.to|lower }}">
+        <span>{% if action.note_required %}Message or reason (required){% else %}Note (optional){% endif %}</span>
+        <textarea class="gf-textarea" id="reason-cat-{{ row.sc.pk }}-{{ action.to|lower }}" name="reason" form="form-cat-{{ row.sc.pk }}-{{ action.to|lower }}"{% if action.note_required %} required{% endif %}></textarea>
+      </label>
+      <div class="gf-dialog-actions">
+        <button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button>
+        <button type="submit" class="gf-btn gf-btn--{{ action.tone }}" form="form-cat-{{ row.sc.pk }}-{{ action.to|lower }}">{{ action.label }}</button>
+      </div>
+    </div>
+  </dialog>
+{% endfor %}{% endfor %}
+{% endblock %}

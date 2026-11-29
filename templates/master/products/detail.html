@@ -1,0 +1,149 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow=product.category.name title=product.title subtitle="Read-only for staff. The seller edits this product; staff verify it and decide whether it is visible." %}
+
+<div class="gf-grid gf-grid--two">
+  <div class="gf-stack">
+    <section class="gf-card" aria-labelledby="product-heading">
+      <div class="gf-card-head"><h2 id="product-heading">Product</h2>{% include "ui/status_chip.html" with status=product.status label=product.get_status_display %}</div>
+      <dl class="gf-dl">
+        <dt>Seller</dt><dd>{{ product.seller.business_name|default:product.seller.user.email }}</dd>
+        <dt>Category</dt><dd>{{ product.category.name }}</dd>
+        <dt>Origin</dt><dd>{{ product.origin_village }}, {{ product.origin_district }}, {{ product.origin_state }} {{ product.origin_pincode }}</dd>
+        <dt>Claims</dt><dd>{{ product.claims|join:", "|default:"None" }}</dd>
+        <dt>Story</dt><dd>{{ product.story|default:"—" }}</dd>
+        <dt>Description</dt><dd>{{ product.description|default:"—" }}</dd>
+        <dt>Last moderated</dt><dd>{% if product.moderated_at %}{{ product.moderated_at|date:"d M Y, H:i" }} by {{ product.moderated_by.email|default:"—" }}{% else %}Not yet{% endif %}</dd>
+        {% if product.rejection_reason %}<dt>Reason sent</dt><dd>{{ product.rejection_reason }}</dd>{% endif %}
+      </dl>
+    </section>
+
+    <section class="gf-card gf-card--flush" aria-labelledby="variants-heading">
+      <div class="gf-card-head"><h2 id="variants-heading">Variants</h2></div>
+      <div class="gf-table-wrap">
+        <table class="gf-table">
+          <caption class="sr-only">Variants of this product</caption>
+          <thead><tr><th scope="col">Label</th><th scope="col">SKU</th><th scope="col" class="gf-table-num">Price</th><th scope="col" class="gf-table-num">MRP</th><th scope="col">GST</th><th scope="col">HSN</th><th scope="col">Weight</th></tr></thead>
+          <tbody>
+          {% for variant in variants %}
+            <tr>
+              <td>{{ variant.label }}</td>
+              <td class="gf-mono">{{ variant.sku }}</td>
+              <td class="gf-table-num">{{ variant.price_paise|money }}</td>
+              <td class="gf-table-num">{{ variant.mrp_paise|money }}</td>
+              <td>{{ variant.gst_rate }}%</td>
+              <td class="gf-mono">{{ variant.hsn_code }}</td>
+              <td>{{ variant.weight_grams }} g</td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="7">{% include "ui/empty_state.html" with title="No variants" body="The seller has not added a variant yet." %}</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="gf-card" aria-labelledby="images-heading">
+      <div class="gf-card-head"><h2 id="images-heading">Images</h2></div>
+      {% if images %}
+      <ul class="gf-grid" style="grid-template-columns:repeat(auto-fill,minmax(140px,1fr));">
+        {% for image in images %}
+        <li class="gf-card" style="padding:8px;box-shadow:none;">
+          <img src="{{ image.file.url }}" alt="{{ image.alt_text }}" style="width:100%;height:auto;display:block;">
+          <p class="gf-muted">{{ image.alt_text }}{% if image.is_primary %} · <strong>Primary</strong>{% endif %}</p>
+        </li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="gf-muted">No images yet.</p>
+      {% endif %}
+    </section>
+  </div>
+
+  <div class="gf-stack">
+    <section class="gf-card" aria-labelledby="docs-heading">
+      <div class="gf-card-head"><h2 id="docs-heading">Documents for this category</h2></div>
+      {% if requirements or missing_claims %}
+      <ul class="gf-action-stack">
+        {% for row in requirements %}
+        <li>{% if row.missing %}<span class="gf-chip gf-chip--pink">Missing</span>{% else %}<span class="gf-chip gf-chip--green">On file</span>{% endif %} {{ row.requirement.document_type.label }}</li>
+        {% endfor %}
+        {% for claim in missing_claims %}
+        <li><span class="gf-chip gf-chip--pink">Claim missing proof</span> {{ claim }}</li>
+        {% endfor %}
+      </ul>
+      {% else %}
+      <p class="gf-muted">No mandatory documents for this category.</p>
+      {% endif %}
+    </section>
+
+    <section class="gf-card" aria-labelledby="decision-heading">
+      <div class="gf-card-head"><h2 id="decision-heading">Decision</h2></div>
+      {% if actions %}
+      <div class="gf-action-stack">
+        {% for action in actions %}
+        <div class="gf-action">
+          {% if action.reason %}
+          <button type="button" class="gf-btn gf-btn--{{ action.tone }}" data-gf-dialog="dlg-prod-{{ action.key }}">{{ action.label }}</button>
+          {% else %}
+          <button type="button" class="gf-btn gf-btn--{{ action.tone }}" data-gf-dialog="dlg-prod-{{ action.key }}">{{ action.label }}</button>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% elif product.status == "APPROVED" %}
+      <p class="gf-muted">Approved. The seller publishes it when they are ready; staff cannot publish on their behalf.</p>
+      {% else %}
+      <p class="gf-muted">No staff decision is open at this stage.</p>
+      {% endif %}
+    </section>
+
+    <section class="gf-card" aria-labelledby="timeline-heading">
+      <div class="gf-card-head"><h2 id="timeline-heading">Timeline</h2></div>
+      <ol class="gf-timeline">
+        {% for row in timeline %}
+        <li>
+          <strong class="gf-mono">{{ row.action }}</strong><br>
+          <span class="gf-muted">{{ row.created_at|date:"d M Y, H:i" }} · {{ row.actor.email|default:"system" }}</span>
+          {% if row.note %}<br>{{ row.note }}{% endif %}
+        </li>
+        {% empty %}
+        <li class="gf-muted">Nothing recorded yet.</li>
+        {% endfor %}
+      </ol>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block dialogs %}
+{% for action in actions %}
+  {% if action.key == "approve" %}
+  <form id="form-prod-{{ action.key }}" method="post" action="{% url 'product_moderate' product.pk %}">{% csrf_token %}<input type="hidden" name="decision" value="approve"></form>
+  {% elif action.key == "needs_changes" or action.key == "reject" %}
+  <form id="form-prod-{{ action.key }}" method="post" action="{% url 'product_moderate' product.pk %}">{% csrf_token %}<input type="hidden" name="decision" value="{{ action.key }}"></form>
+  {% elif action.key == "activate" %}
+  <form id="form-prod-{{ action.key }}" method="post" action="{% url 'product_activate' product.pk %}">{% csrf_token %}</form>
+  {% elif action.key == "stop" %}
+  <form id="form-prod-{{ action.key }}" method="post" action="{% url 'product_stop' product.pk %}">{% csrf_token %}</form>
+  {% endif %}
+  <dialog id="dlg-prod-{{ action.key }}" class="gf-dialog" aria-labelledby="dlg-prod-{{ action.key }}-title">
+    <div class="gf-dialog-body">
+      <h2 id="dlg-prod-{{ action.key }}-title">{{ action.label }}?</h2>
+      {% if action.reason %}
+      <label class="gf-field" for="reason-prod-{{ action.key }}">
+        <span>Reason (required)</span>
+        <textarea class="gf-textarea" id="reason-prod-{{ action.key }}" name="reason" form="form-prod-{{ action.key }}" required></textarea>
+      </label>
+      {% else %}
+      <p>This makes the product visible to shoppers once the seller publishes it.</p>
+      {% endif %}
+      <div class="gf-dialog-actions">
+        <button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button>
+        <button type="submit" class="gf-btn gf-btn--{{ action.tone }}" form="form-prod-{{ action.key }}">{{ action.label }}</button>
+      </div>
+    </div>
+  </dialog>
+{% endfor %}
+{% endblock %}

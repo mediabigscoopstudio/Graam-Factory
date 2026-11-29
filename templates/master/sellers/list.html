@@ -1,0 +1,49 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Seller review" title="Sellers" subtitle=queue_subtitle|default:"Oldest waiting first. Sellers you verify are the only ones who can list products." %}
+
+<div class="gf-card gf-card--flush">
+  <form class="gf-filters" method="get" role="search" aria-label="Filter sellers">
+    {% include "ui/form_field.html" with field=form.q %}
+    {% include "ui/form_field.html" with field=form.status %}
+    {% include "ui/form_field.html" with field=form.category %}
+    <input type="hidden" name="queue" value="{{ queue }}">
+    <div class="gf-field" style="flex:0 0 auto;min-width:0;">
+      <span class="gf-label" aria-hidden="true">&nbsp;</span>
+      <button class="gf-btn gf-btn--lime" type="submit">Apply</button>
+    </div>
+  </form>
+
+  <div class="gf-table-wrap">
+    <table class="gf-table">
+      <caption class="sr-only">Sellers</caption>
+      <thead>
+        <tr>
+          <th scope="col">Business</th>
+          <th scope="col">Status</th>
+          <th scope="col">Email</th>
+          <th scope="col">PAN</th>
+          <th scope="col">Waiting since</th>
+        </tr>
+      </thead>
+      <tbody>
+        {% for seller in page_obj %}
+        <tr>
+          <td><a class="gf-row-link" href="{% url 'seller_detail' seller.pk %}">{{ seller.business_name|default:"(no business name yet)" }}</a><br><span class="gf-muted">{{ seller.legal_name }}</span></td>
+          <td>{% include "ui/status_chip.html" with status=seller.approval_status label=seller.get_approval_status_display %}</td>
+          <td>{{ seller.user.email }}</td>
+          <td class="gf-mono">{{ seller.pan_masked|default:"—" }}</td>
+          <td>{{ seller.updated_at|age }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5">
+          {% include "ui/empty_state.html" with title="No sellers match" body="Try another status, category or search." %}
+        </td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "ui/pagination.html" with page_obj=page_obj query=query %}
+</div>
+{% endblock %}

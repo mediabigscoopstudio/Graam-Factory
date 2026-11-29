@@ -1,0 +1,10 @@
+{% comment %}Pagination under a table. Params: page_obj, query (querystring without page, e.g. "status=X&q=Y").{% endcomment %}
+{% if page_obj.paginator.num_pages > 1 %}
+<nav class="gf-pagination" aria-label="Pagination">
+  <span class="gf-muted">Page {{ page_obj.number }} of {{ page_obj.paginator.num_pages }} · {{ page_obj.paginator.count }} total</span>
+  <span class="gf-pagination-links">
+    {% if page_obj.has_previous %}<a class="gf-btn gf-btn--small gf-btn--ghost" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.previous_page_number }}">Previous</a>{% endif %}
+    {% if page_obj.has_next %}<a class="gf-btn gf-btn--small" href="?{% if query %}{{ query }}&amp;{% endif %}page={{ page_obj.next_page_number }}">Next</a>{% endif %}
+  </span>
+</nav>
+{% endif %}

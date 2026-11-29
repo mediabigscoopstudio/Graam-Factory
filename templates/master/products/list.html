@@ -1,0 +1,37 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Moderation" title="Products" subtitle="Submitted products are shown first, oldest first. Content is read-only here: sellers edit their own products." %}
+
+<div class="gf-card gf-card--flush">
+  <form class="gf-filters" method="get" role="search" aria-label="Filter products">
+    {% include "ui/form_field.html" with field=form.status %}
+    {% include "ui/form_field.html" with field=form.category %}
+    {% include "ui/form_field.html" with field=form.q %}
+    <div class="gf-field" style="flex:0 0 auto;min-width:0;">
+      <span class="gf-label" aria-hidden="true">&nbsp;</span>
+      <button class="gf-btn gf-btn--lime" type="submit">Apply</button>
+    </div>
+  </form>
+  <div class="gf-table-wrap">
+    <table class="gf-table">
+      <caption class="sr-only">Products</caption>
+      <thead><tr><th scope="col">Product</th><th scope="col">Seller</th><th scope="col">Category</th><th scope="col">Status</th><th scope="col">Waiting</th></tr></thead>
+      <tbody>
+        {% for product in page_obj %}
+        <tr>
+          <td><a class="gf-row-link" href="{% url 'product_detail' product.pk %}">{{ product.title }}</a></td>
+          <td>{{ product.seller.business_name|default:product.seller.user.email }}</td>
+          <td>{{ product.category.name }}</td>
+          <td>{% include "ui/status_chip.html" with status=product.status label=product.get_status_display %}</td>
+          <td>{{ product.updated_at|age }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5">{% include "ui/empty_state.html" with title="No products match" body="Try another status or category." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "ui/pagination.html" with page_obj=page_obj query=query %}
+</div>
+{% endblock %}

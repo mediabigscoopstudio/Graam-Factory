@@ -1,0 +1,8 @@
+{% comment %}Page header. Params: eyebrow, title, subtitle.{% endcomment %}
+<header class="gf-page-header">
+  <div>
+    {% if eyebrow %}<p class="gf-eyebrow">{{ eyebrow }}</p>{% endif %}
+    <h1>{{ title }}</h1>
+    {% if subtitle %}<p class="gf-page-sub">{{ subtitle }}</p>{% endif %}
+  </div>
+</header>
