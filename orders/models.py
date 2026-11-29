@@ -10,6 +10,10 @@ from django.utils import timezone
 from accounts.validators import validate_e164_phone
 from audit.models import APPEND_ONLY_MESSAGE, AppendOnlyError
 
+class FeeConfigMissing(LookupError):
+    """No FeeConfig row is in force. The data migration seeds one; add a row before going live."""
+
+
 DEFAULT_FEE_CONFIG = {
     'commission_bps': 500,
     'fee_mode': 'SELLER_COMMISSION',
@@ -51,12 +55,18 @@ class FeeConfig(models.Model):
         return f'FeeConfig from {self.effective_from:%Y-%m-%d %H:%M} ({self.commission_bps} bps, {self.fee_mode})'
 
     @classmethod
-    def current(cls, at=None):
-        """The row in force at `at`. With no rows yet, an unsaved row with the defaults."""
+    def current(cls, at=None, *, allow_default=False):
+        """The row in force at `at`.
+
+        With no row in force, raises FeeConfigMissing. `allow_default=True` returns an unsaved row with
+        the defaults. That is for tests only; production code never passes it.
+        """
         at = at or timezone.now()
         row = cls.objects.filter(effective_from__lte=at).order_by('-effective_from').first()
         if row is None:
-            return cls(effective_from=at, **DEFAULT_FEE_CONFIG)
+            if allow_default:
+                return cls(effective_from=at, **DEFAULT_FEE_CONFIG)
+            raise FeeConfigMissing('No fee configuration is in force. Add a FeeConfig row.')
         return row
 
     def save(self, *args, **kwargs):
@@ -106,6 +116,7 @@ class Order(models.Model):
     fee_mode = models.CharField(max_length=20, choices=FeeConfig.FEE_MODE_CHOICES)
     commission_bps = models.PositiveSmallIntegerField()
 
+    client_token = models.CharField(max_length=64, help_text='Sent by the client once per checkout attempt.')
     razorpay_order_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
     expires_at = models.DateTimeField()
     placed_at = models.DateTimeField(auto_now_add=True)
@@ -124,6 +135,7 @@ class Order(models.Model):
                 condition=Q(seller_discount_paise__lte=F('subtotal_paise')) & Q(platform_discount_paise__lte=F('subtotal_paise')),
                 name='order_discounts_within_subtotal',
             ),
+            models.UniqueConstraint(fields=['customer', 'client_token'], name='uniq_order_client_token_per_customer'),
         ]
 
     def __str__(self):
@@ -215,6 +227,14 @@ class OrderItem(models.Model):
     seller_discount_paise = models.PositiveBigIntegerField(default=0)
     platform_discount_paise = models.PositiveBigIntegerField(default=0)
     discount_note = models.CharField(max_length=200, blank=True)
+    # The line's share of the money split, fixed at creation. Refunds reverse these shares.
+    commission_paise = models.PositiveBigIntegerField(default=0)
+    payable_paise = models.PositiveBigIntegerField(default=0, help_text="The line's share of the seller payable.")
+    # Cumulative reversals for this line, updated by refunds.
+    reversed_payable_paise = models.PositiveBigIntegerField(default=0)
+    reversed_commission_paise = models.PositiveBigIntegerField(default=0)
+    reversed_discount_paise = models.PositiveBigIntegerField(default=0)
+    refunded_paise = models.PositiveBigIntegerField(default=0)
 
     class Meta:
         ordering = ['pk']
@@ -224,6 +244,13 @@ class OrderItem(models.Model):
                 condition=Q(line_total_paise=F('unit_price_paise') * F('quantity') - F('seller_discount_paise')
                             - F('platform_discount_paise')),
                 name='order_item_line_total_matches',
+            ),
+            models.CheckConstraint(
+                condition=Q(reversed_payable_paise__lte=F('payable_paise'))
+                & Q(reversed_commission_paise__lte=F('commission_paise'))
+                & Q(reversed_discount_paise__lte=F('platform_discount_paise'))
+                & Q(refunded_paise__lte=F('line_total_paise')),
+                name='order_item_reversals_within_shares',
             ),
         ]
 

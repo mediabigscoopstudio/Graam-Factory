@@ -1,17 +1,19 @@
-"""Order services. Stage 1: create an order and reserve stock. No Razorpay calls here."""
+"""Order services. Stage 1 and 2 prerequisites: create an order and reserve stock. No Razorpay calls here."""
 import datetime
+
 from django.apps import apps
 from django.core.exceptions import ValidationError
 from django.db import transaction
 from django.utils import timezone
 
 from accounts.models import SellerProfile
+from accounts.validators import validate_e164_phone
 from audit.services import log_action
 from catalogue import constants as c
 from catalogue.models import ProductVariant
 
 from . import stock
-from .models import FeeConfig, Order, OrderItem, SellerOrder, generate_order_number
+from .models import FeeConfig, FeeConfigMissing, Order, OrderItem, SellerOrder, generate_order_number
 from .pricing import Line, PricingError, compute_split, spread_proportionally
 
 PAYMENT_WINDOW = datetime.timedelta(minutes=30)
@@ -52,65 +54,97 @@ def _assert_sellable(variant):
         raise ValidationError(f'{product.title} cannot be bought yet (the seller has no active payout account).')
 
 
-def _spread_order_level(total, weights):
-    return spread_proportionally(total, weights) if total else [0 for _ in weights]
+def _seller_discount_shares(rows, seller_discounts):
+    """Spread each seller's discount over that seller's own lines only, in proportion to line totals."""
+    shares = [0] * len(rows)
+    sellers_in_cart = {row['seller_id'] for row in rows}
+    for seller_id, amount in seller_discounts.items():
+        if seller_id not in sellers_in_cart:
+            raise ValidationError('A discount was given for a seller who is not in this order.')
+        if amount < 0:
+            raise ValidationError('Discounts cannot be negative.')
+        indexes = [i for i, row in enumerate(rows) if row['seller_id'] == seller_id]
+        parts = spread_proportionally(amount, [rows[i]['items'] for i in indexes])
+        for index, part in zip(indexes, parts):
+            shares[index] += part
+    return shares
 
 
 @transaction.atomic
-def create_order(*, customer, lines, shipping_address, contact_phone, whatsapp_phone='',
-                 order_seller_discount_paise=0, order_platform_discount_paise=0, now=None, request=None):
-    """Create an order in PENDING_PAYMENT and reserve its stock.
+def create_order(*, customer, client_token, lines, shipping_address, contact_phone, whatsapp_phone='',
+                 seller_discounts=None, order_platform_discount_paise=0, shipping_paise=0,
+                 now=None, request=None):
+    """Create an order in PENDING_PAYMENT and reserve its stock. Idempotent per (customer, client_token).
 
-    `lines`: list of dicts with `variant` (ProductVariant), `quantity`, and optional
-    `seller_discount_paise` / `platform_discount_paise` for that line.
-    Order-level discounts are spread across the lines in proportion to line totals.
-    Everything happens in one transaction: a refused line undoes every reservation made so far.
+    `lines`: dicts with `variant`, `quantity`, and optional `seller_discount_paise` and
+    `platform_discount_paise` for that line.
+    `seller_discounts`: {seller_id: paise}. Each seller's amount is spread over that seller's lines only.
+    `order_platform_discount_paise`: platform-funded, spread across all lines.
+    Lines are reserved in (variant id, ship-from id) order. Any refusal rolls back every reservation.
     """
+    if not client_token or len(client_token) > 64:
+        raise ValidationError('A checkout token is required.')
+    existing = Order.objects.filter(customer=customer, client_token=client_token).first()
+    if existing is not None:
+        return existing
+
     now = now or timezone.now()
     if not lines:
         raise ValidationError('Your cart is empty.')
+    try:
+        validate_e164_phone(contact_phone)
+        if whatsapp_phone:
+            validate_e164_phone(whatsapp_phone)
+    except ValidationError:
+        raise ValidationError('Enter the contact phone number in international format, for example +919876543210.')
+    try:
+        config = FeeConfig.current(now)
+    except FeeConfigMissing as error:
+        raise ValidationError(str(error))
 
-    config = FeeConfig.current(now)
-
-    resolved = []
+    rows = []
     for raw in lines:
-        variant = raw['variant']
         quantity = int(raw['quantity'])
         if quantity <= 0:
             raise ValidationError('Quantity must be at least 1.')
-        variant = ProductVariant.objects.select_related('product__seller', 'product__category').get(pk=variant.pk)
+        variant = ProductVariant.objects.select_related('product__seller', 'product__category').get(pk=raw['variant'].pk)
         _assert_sellable(variant)
         ship_from = _default_ship_from(variant.product.seller)
-        stock.reserve(variant, ship_from, quantity)
-        resolved.append({
+        rows.append({
             'variant': variant,
             'quantity': quantity,
+            'items': variant.price_paise * quantity,
+            'seller_id': variant.product.seller_id,
             'ship_from': ship_from,
             'seller_discount': int(raw.get('seller_discount_paise', 0)),
             'platform_discount': int(raw.get('platform_discount_paise', 0)),
         })
 
-    items = [r['variant'].price_paise * r['quantity'] for r in resolved]
-    spread_s = _spread_order_level(order_seller_discount_paise, items)
-    spread_p = _spread_order_level(order_platform_discount_paise, items)
-    for index, row in enumerate(resolved):
-        row['seller_discount'] += spread_s[index]
-        row['platform_discount'] += spread_p[index]
+    rows.sort(key=lambda row: (row['variant'].pk, row['ship_from'].pk))
+    for row in rows:
+        stock.reserve(row['variant'], row['ship_from'], row['quantity'])
+
+    seller_shares = _seller_discount_shares(rows, seller_discounts or {})
+    platform_shares = spread_proportionally(order_platform_discount_paise, [row['items'] for row in rows])
+    for index, row in enumerate(rows):
+        row['seller_discount'] += seller_shares[index]
+        row['platform_discount'] += platform_shares[index]
 
     try:
         split = compute_split(
             [
                 Line(
-                    seller_id=row['variant'].product.seller_id,
+                    seller_id=row['seller_id'],
                     unit_price_paise=row['variant'].price_paise,
                     quantity=row['quantity'],
                     seller_discount_paise=row['seller_discount'],
                     platform_discount_paise=row['platform_discount'],
                 )
-                for row in resolved
+                for row in rows
             ],
             fee_mode=config.fee_mode,
             commission_bps=config.commission_bps,
+            shipping_paise=shipping_paise,
         )
     except PricingError as error:
         raise ValidationError(str(error))
@@ -118,6 +152,7 @@ def create_order(*, customer, lines, shipping_address, contact_phone, whatsapp_p
     order = Order.objects.create(
         number=generate_order_number(now),
         customer=customer,
+        client_token=client_token,
         contact_phone=contact_phone,
         whatsapp_phone=whatsapp_phone or '',
         shipping_address=shipping_address,
@@ -133,8 +168,10 @@ def create_order(*, customer, lines, shipping_address, contact_phone, whatsapp_p
         expires_at=now + PAYMENT_WINDOW,
     )
 
-    ship_from_by_seller = {row['variant'].product.seller_id: row['ship_from'] for row in resolved}
     seller_orders = {}
+    ship_from_by_seller = {}
+    for row in rows:
+        ship_from_by_seller[row['seller_id']] = row['ship_from']
     for seller_split in split.sellers:
         seller_orders[seller_split.seller_id] = SellerOrder.objects.create(
             order=order,
@@ -149,24 +186,23 @@ def create_order(*, customer, lines, shipping_address, contact_phone, whatsapp_p
             ship_from=ship_from_by_seller[seller_split.seller_id],
         )
 
-    for row in resolved:
+    for row, line in zip(rows, split.lines):
         variant = row['variant']
-        seller_order = seller_orders[variant.product.seller_id]
-        unit = variant.price_paise
-        line_total = unit * row['quantity'] - row['seller_discount'] - row['platform_discount']
         OrderItem.objects.create(
-            seller_order=seller_order,
+            seller_order=seller_orders[row['seller_id']],
             variant=variant,
             product_title=variant.product.title,
             variant_label=variant.label,
             sku=variant.sku,
             hsn_code=variant.hsn_code,
             gst_rate=variant.gst_rate,
-            unit_price_paise=unit,
+            unit_price_paise=variant.price_paise,
             quantity=row['quantity'],
-            line_total_paise=line_total,
+            line_total_paise=line.items - line.seller_discount - line.platform_discount,
             seller_discount_paise=row['seller_discount'],
             platform_discount_paise=row['platform_discount'],
+            commission_paise=line.commission,
+            payable_paise=line.payable,
         )
 
     log_action(

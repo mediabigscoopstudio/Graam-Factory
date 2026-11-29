@@ -6,6 +6,10 @@ Rules (plan section 5):
 - payable     = base - commission (SELLER_COMMISSION) or base (BUYER_FEE)
 - platform-funded discounts reduce what the customer pays but not base; the platform absorbs them.
 - The platform keeps total - sum(payable). It must not be negative.
+
+Per line: the seller's commission is spread over that seller's lines in proportion to each line's
+base (largest remainder), so each line carries its own commission and payable share. Refunds use
+those shares (see apportion_refund).
 """
 from dataclasses import dataclass, field
 
@@ -33,6 +37,23 @@ class Line:
 
 
 @dataclass
+class LineSplit:
+    seller_id: int
+    items: int
+    seller_discount: int
+    platform_discount: int
+    base: int
+    commission: int
+    payable: int
+    buyer_fee: int
+
+    @property
+    def cash(self):
+        """What the customer pays for this line (before shipping)."""
+        return self.items - self.seller_discount - self.platform_discount + self.buyer_fee
+
+
+@dataclass
 class SellerSplit:
     seller_id: int
     items: int = 0
@@ -49,6 +70,7 @@ class Split:
     fee_mode: str
     commission_bps: int
     sellers: list = field(default_factory=list)
+    lines: list = field(default_factory=list)
     subtotal: int = 0
     seller_discount: int = 0
     platform_discount: int = 0
@@ -118,19 +140,43 @@ def compute_split(lines, fee_mode=SELLER_COMMISSION, commission_bps=500, shippin
         raise PricingError('Commission must be between 0 and 30%.')
     if shipping_paise < 0:
         raise PricingError('Shipping cannot be negative.')
+    for line in lines:
+        _validate_line(line)
 
     per_seller = {}
     for line in lines:
-        _validate_line(line)
         split = per_seller.setdefault(line.seller_id, SellerSplit(seller_id=line.seller_id))
         split.items += line.items
         split.seller_discount += line.seller_discount_paise
         split.platform_discount += line.platform_discount_paise
-
-    result = Split(fee_mode=fee_mode, commission_bps=commission_bps, shipping=shipping_paise)
     for split in per_seller.values():
         split.base = split.items - split.seller_discount
         split.commission = commission_for(split.base, commission_bps)
+
+    # Per-line shares: each seller's commission is spread over that seller's lines by line base.
+    line_bases = [line.items - line.seller_discount_paise for line in lines]
+    line_commissions = [0] * len(lines)
+    for seller_id, seller in per_seller.items():
+        indexes = [i for i, line in enumerate(lines) if line.seller_id == seller_id]
+        shares = spread_proportionally(seller.commission, [line_bases[i] for i in indexes])
+        for index, share in zip(indexes, shares):
+            line_commissions[index] = share
+
+    result = Split(fee_mode=fee_mode, commission_bps=commission_bps, shipping=shipping_paise)
+    for index, line in enumerate(lines):
+        commission = line_commissions[index]
+        base = line_bases[index]
+        if fee_mode == SELLER_COMMISSION:
+            payable, buyer_fee = base - commission, 0
+        else:
+            payable, buyer_fee = base, commission
+        result.lines.append(LineSplit(
+            seller_id=line.seller_id, items=line.items, seller_discount=line.seller_discount_paise,
+            platform_discount=line.platform_discount_paise, base=base, commission=commission,
+            payable=payable, buyer_fee=buyer_fee,
+        ))
+
+    for split in per_seller.values():
         if fee_mode == SELLER_COMMISSION:
             split.seller_payable = split.base - split.commission
             split.buyer_fee = 0
@@ -148,3 +194,70 @@ def compute_split(lines, fee_mode=SELLER_COMMISSION, commission_bps=500, shippin
     if result.platform_retained < 0:
         raise PricingError('Platform-funded discounts are larger than the platform commission on this order.')
     return result
+
+
+@dataclass(frozen=True)
+class Apportionment:
+    seller_reversal: int      # taken from the seller's payable (or paid amount)
+    commission_reversal: int  # the platform's commission given back
+    discount_reversal: int    # platform-funded discount cost given back
+
+    @property
+    def refund(self):
+        return self.seller_reversal + self.commission_reversal - self.discount_reversal
+
+
+def apportion_refund(refund_paise, *, payable_remaining, commission_remaining, discount_remaining):
+    """Split a refund of one line into the three components it reverses.
+
+    refund = seller_reversal + commission_reversal - discount_reversal, each component within what
+    remains on the line. Largest remainder method for partial refunds. The refund that clears the
+    line's remaining cash takes the remainder exactly.
+    """
+    for value in (refund_paise, payable_remaining, commission_remaining, discount_remaining):
+        if value < 0:
+            raise PricingError('Refund amounts cannot be negative.')
+    total = payable_remaining + commission_remaining - discount_remaining
+    if total < 0:
+        raise PricingError('More discount than commission and payable remains on this line.')
+    if refund_paise > total:
+        raise PricingError('The refund is larger than what remains on this line.')
+    if refund_paise == 0:
+        return Apportionment(0, 0, 0)
+    if refund_paise == total:
+        return Apportionment(payable_remaining, commission_remaining, discount_remaining)
+
+    numerators = {
+        'q': refund_paise * payable_remaining,
+        'c': refund_paise * commission_remaining,
+        'd': refund_paise * discount_remaining,
+    }
+    caps = {'q': payable_remaining, 'c': commission_remaining, 'd': discount_remaining}
+    values = {key: numerator // total for key, numerator in numerators.items()}
+    fractions = {key: numerator % total for key, numerator in numerators.items()}
+
+    def net():
+        return values['q'] + values['c'] - values['d']
+
+    # Floors can only under-shoot by at most two paise, so the fix-up needs at most a few steps.
+    guard = 0
+    while net() != refund_paise:
+        guard += 1
+        if guard > 10:
+            raise PricingError('Cannot apportion this refund.')
+        if net() < refund_paise:
+            candidates = [k for k in ('q', 'c') if values[k] < caps[k]]
+            if not candidates:
+                candidates = [k for k in ('d',) if values[k] > 0]
+                if not candidates:
+                    raise PricingError('Cannot apportion this refund.')
+                values['d'] -= 1
+                continue
+            pick = max(candidates, key=lambda k: (fractions[k], k == 'q', k == 'c'))
+            values[pick] += 1
+        else:
+            candidates = [k for k in ('d',) if values['d'] < caps['d']]
+            if not candidates:
+                raise PricingError('Cannot apportion this refund.')
+            values['d'] += 1
+    return Apportionment(values['q'], values['c'], values['d'])

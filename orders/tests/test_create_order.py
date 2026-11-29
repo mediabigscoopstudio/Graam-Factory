@@ -1,4 +1,5 @@
 import datetime
+from uuid import uuid4
 
 from django.core.exceptions import ValidationError
 from django.test import TestCase
@@ -25,7 +26,7 @@ class CreateOrderBase(TestCase):
         self.textiles = make_category('Handloom and Textiles')
 
     def _order(self, lines, **kwargs):
-        return create_order(customer=self.customer, lines=lines, shipping_address=ADDRESS,
+        return create_order(client_token=uuid4().hex, customer=self.customer, lines=lines, shipping_address=ADDRESS,
                             contact_phone=PHONE, now=NOW, **kwargs)
 
     def _stock(self, variant):
@@ -183,7 +184,7 @@ class RollbackAndRaceTests(CreateOrderBase):
         first = self._order([{'variant': variant, 'quantity': 1}])
         self.assertEqual(first.status, Order.PENDING_PAYMENT)
         with self.assertRaises(ValidationError):
-            create_order(customer=make_user('second@example.com'),
+            create_order(client_token=uuid4().hex, customer=make_user('second@example.com'),
                          lines=[{'variant': variant, 'quantity': 1}], shipping_address=ADDRESS,
                          contact_phone=PHONE, now=NOW)
         row = self._stock(variant)
