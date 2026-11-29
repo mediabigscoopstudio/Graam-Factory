@@ -1,15 +1,16 @@
 from django.http import HttpResponseForbidden
+from django.shortcuts import redirect
 from django.template import loader
 from django_hosts.resolvers import reverse
 
-from .permissions import ADMIN, SUPER_ADMIN, SUPPORT_AGENT, SUPPORT_MANAGER, SELLER, has_role
+from .permissions import SELLER, SUPPORT_AGENT, SUPPORT_MANAGER, has_role, is_master_user
 
 # Roles allowed on each staff/seller-only host. 'www' is the public
 # marketplace and isn't gated here; 'payments' is out of scope for Phase 1.
+# 'master' is not role-based: it is superuser-only (see accounts.permissions.is_master_user).
 PORTAL_ROLES = {
     'seller': (SELLER,),
     'support': (SUPPORT_AGENT, SUPPORT_MANAGER),
-    'master': (ADMIN, SUPER_ADMIN),
 }
 
 # Path prefixes reachable without holding the portal's role (login, logout,
@@ -27,13 +28,20 @@ class PortalAccessMiddleware:
         self.get_response = get_response
 
     def __call__(self, request):
-        required_roles = PORTAL_ROLES.get(getattr(request, 'host', None) and request.host.name)
+        host_name = getattr(request, 'host', None) and request.host.name
         is_public = request.path in PUBLIC_PATHS or any(
             request.path.startswith(p) for p in PUBLIC_PREFIXES
         )
-        if required_roles and not is_public:
-            if not has_role(request.user, *required_roles):
-                return self._forbidden(request)
+        if not is_public:
+            if host_name == 'master':
+                if not is_master_user(request.user):
+                    if not request.user.is_authenticated:
+                        return redirect(reverse('login', host='master'))
+                    return self._forbidden(request)
+            else:
+                required_roles = PORTAL_ROLES.get(host_name)
+                if required_roles and not has_role(request.user, *required_roles):
+                    return self._forbidden(request)
         return self.get_response(request)
 
     def _forbidden(self, request):

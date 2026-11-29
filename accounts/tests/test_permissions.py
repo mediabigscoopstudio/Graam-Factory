@@ -63,8 +63,15 @@ class PortalAccessMiddlewareTests(HostTestCase):
         response = self.client.get('/dashboard/', HTTP_HOST=host_header('support'))
         self.assertEqual(response.status_code, 403)
 
-    def test_admin_can_reach_master_dashboard(self):
+    def test_admin_role_cannot_reach_master_dashboard_because_master_is_superuser_only(self):
         self._login('admin@example.com')
+        response = self.client.get('/dashboard/', HTTP_HOST=host_header('master'))
+        self.assertEqual(response.status_code, 403)
+
+    def test_superuser_super_admin_can_reach_master_dashboard(self):
+        master = User.objects.create_superuser(email='master@example.com', password='pw12345!')
+        StaffProfile.objects.create(user=master, role=StaffProfile.SUPER_ADMIN)
+        self.client.force_login(master)
         response = self.client.get('/dashboard/', HTTP_HOST=host_header('master'))
         self.assertEqual(response.status_code, 200)
 

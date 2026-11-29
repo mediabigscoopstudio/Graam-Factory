@@ -26,12 +26,13 @@ class LogoutTests(HostTestCase):
         self.assertNotIn(SESSION_KEY, self.client.session)
 
     def test_logged_out_user_loses_portal_access(self):
-        user = User.objects.create_user(email='admin@example.com')
-        StaffProfile.objects.create(user=user, role=StaffProfile.ADMIN)
+        user = User.objects.create_superuser(email='admin@example.com', password='pw12345!')
+        StaffProfile.objects.create(user=user, role=StaffProfile.SUPER_ADMIN)
         self.client.force_login(user)
         self.assertEqual(self.client.get('/dashboard/', HTTP_HOST=host_header('master')).status_code, 200)
 
         self.client.post('/logout/', HTTP_HOST=host_header('master'))
 
         response = self.client.get('/dashboard/', HTTP_HOST=host_header('master'))
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 302)
+        self.assertIn('/login/', response.url)

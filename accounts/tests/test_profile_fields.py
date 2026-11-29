@@ -9,7 +9,7 @@ from accounts.validators import validate_e164_phone, validate_gstin, validate_pa
 
 from .base import HostTestCase, host_header
 from .helpers import make_seller, make_staff, make_user
-from accounts.permissions import ADMIN
+from accounts.permissions import SUPER_ADMIN
 
 
 class IdentifierValidatorTests(TestCase):
@@ -35,7 +35,7 @@ class IdentifierValidatorTests(TestCase):
 class MaskedPanTests(HostTestCase):
     def setUp(self):
         self.profile = make_seller('pan-holder@example.com', pan='ABCDE1234F')
-        self.admin_user = make_staff('pan-admin@example.com', ADMIN)
+        self.admin_user = make_staff('pan-admin@example.com', SUPER_ADMIN)
         self.admin_user.is_staff = True
         self.admin_user.is_superuser = True
         self.admin_user.save()

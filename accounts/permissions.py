@@ -27,6 +27,19 @@ def user_roles(user):
     return roles
 
 
+def is_master_user(user):
+    """The master dashboard is for superusers with the SUPER_ADMIN staff role. Nothing else.
+
+    This is the single definition. Middleware, decorators, admin and login all call it.
+    """
+    return bool(
+        user.is_authenticated
+        and user.is_active
+        and user.is_superuser
+        and user.staff_role == SUPER_ADMIN
+    )
+
+
 def has_role(user, *roles):
     if not user.is_authenticated or not user.is_active:
         return False

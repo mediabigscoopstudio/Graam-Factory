@@ -15,14 +15,14 @@ class StaffLoginTests(HostTestCase):
 
         self.non_staff = User.objects.create_user(email='plain@example.com', password='pw12345!')
 
-    def test_admin_can_log_into_master(self):
+    def test_admin_role_cannot_log_into_master(self):
         response = self.client.post(
             '/login/',
             {'username': 'admin@example.com', 'password': 'pw12345!'},
             HTTP_HOST=host_header('master'),
         )
-        self.assertEqual(response.status_code, 302)
-        self.assertIn(SESSION_KEY, self.client.session)
+        self.assertEqual(response.status_code, 200)
+        self.assertNotIn(SESSION_KEY, self.client.session)
 
     def test_support_agent_can_log_into_support(self):
         response = self.client.post(

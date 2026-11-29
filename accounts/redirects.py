@@ -2,7 +2,7 @@
 from django_hosts.resolvers import reverse
 
 from .models import SellerProfile
-from .permissions import ADMIN, SUPER_ADMIN, SUPPORT_AGENT, SUPPORT_MANAGER
+from .permissions import SUPPORT_AGENT, SUPPORT_MANAGER, is_master_user
 
 
 def get_post_login_redirect(user, host_name):
@@ -24,7 +24,7 @@ def get_post_login_redirect(user, host_name):
         return reverse('unauthorized', host='support')
 
     if host_name == 'master':
-        if user.staff_role in (ADMIN, SUPER_ADMIN):
+        if is_master_user(user):
             return reverse('dashboard', host='master')
         return reverse('unauthorized', host='master')
 

@@ -40,13 +40,13 @@ class RedirectMatrixTests(TestCase):
         SellerProfile.objects.create(user=user)
         self.assertIn('/unauthorized/', get_post_login_redirect(user, 'support'))
 
-    def test_admin_on_master_goes_to_dashboard(self):
+    def test_admin_on_master_is_unauthorized_because_master_is_superuser_only(self):
         user = User.objects.create_user(email='admin1@example.com')
         StaffProfile.objects.create(user=user, role=StaffProfile.ADMIN)
-        self.assertIn('/dashboard/', get_post_login_redirect(user, 'master'))
+        self.assertIn('/unauthorized/', get_post_login_redirect(user, 'master'))
 
     def test_super_admin_on_master_goes_to_dashboard(self):
-        user = User.objects.create_user(email='super1@example.com')
+        user = User.objects.create_superuser(email='super1@example.com', password='pw12345!')
         StaffProfile.objects.create(user=user, role=StaffProfile.SUPER_ADMIN)
         self.assertIn('/dashboard/', get_post_login_redirect(user, 'master'))
 

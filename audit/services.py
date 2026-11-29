@@ -28,19 +28,34 @@ def _hash_ip(request):
     return hashlib.sha256(f'{ip}{settings.SECRET_KEY}'.encode('utf-8')).hexdigest()
 
 
+def log_event(*, actor, action, app_label, model, object_id, before=None, after=None, note='', request=None):
+    """Append one audit row for an event that has no model instance (for example a failed login)."""
+    return AuditLog.objects.create(
+        actor=actor if actor is not None and actor.pk is not None else None,
+        action=action,
+        target_app_label=app_label,
+        target_model=model,
+        target_id=str(object_id),
+        before=mask_pan_values(before),
+        after=mask_pan_values(after),
+        note=note,
+        ip_hash=_hash_ip(request) if request is not None else '',
+    )
+
+
 def log_action(*, actor, action, target, before=None, after=None, note='', request=None):
     """Append one audit row describing `action` on the model instance `target`.
 
     Call this inside the same transaction.atomic block as the change it records.
     """
-    return AuditLog.objects.create(
-        actor=actor if actor is not None and actor.pk is not None else None,
+    return log_event(
+        actor=actor,
         action=action,
-        target_app_label=target._meta.app_label,
-        target_model=target._meta.model_name,
-        target_id=str(target.pk),
-        before=mask_pan_values(before),
-        after=mask_pan_values(after),
+        app_label=target._meta.app_label,
+        model=target._meta.model_name,
+        object_id=target.pk,
+        before=before,
+        after=after,
         note=note,
-        ip_hash=_hash_ip(request) if request is not None else '',
+        request=request,
     )
