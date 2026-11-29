@@ -51,6 +51,8 @@ class Payment(models.Model):
     razorpay_payment_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
     status = models.CharField(max_length=10, choices=STATUS_CHOICES, default=PENDING, db_index=True)
     amount_paise = models.PositiveBigIntegerField()
+    idempotency_key = models.CharField(max_length=64, unique=True, null=True, blank=True,
+                                       help_text='Stored before the Razorpay call, so a retry never creates a second order.')
     method = models.CharField(max_length=20, blank=True)
     failure_code = models.CharField(max_length=60, blank=True)
     failure_description = models.CharField(max_length=300, blank=True)

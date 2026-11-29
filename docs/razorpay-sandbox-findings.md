@@ -36,3 +36,16 @@ Source: Razorpay API reference for transfers on orders (`razorpay.com/docs/api/p
 - Stage 1 (models, pricing, ledger, stock) does not call Razorpay and is not affected.
 - Stage 2 must not start until the sandbox checks 2a to 2g are run, or the owner accepts the documented behaviour as the basis.
 - The hold-until behaviour (plan section 4, step 2) needs step 2c to confirm it. If transfers are not held indefinitely, `on_hold_until` must be set from the release rule.
+
+## Update: Stage 2 (code written, sandbox still not run)
+- Razorpay test keys are NOT yet in `.env`. The sandbox checks 2a to 2g are still pending.
+- `payments/gateway.py` calls the REST API with `requests` (already pinned). The official SDK is not added.
+- Public documentation (checked 29 Nov 2026):
+  - Transfer entity documentation: when `on_hold_until` is not sent, the settlement stays on hold with no end date. The plan's assumption. Still to be confirmed in the sandbox (check 2c).
+  - Documented: `partial_payment` must be 0 for transfers on an order; INR only.
+- Items marked VERIFY in the code, all to be settled by the sandbox run:
+  - Linked account payload shape (`POST /v2/accounts`) and the `settlements` field.
+  - Idempotency header name (`X-Idempotency-Key`).
+  - Maximum transfers per order (`MAX_TRANSFERS_PER_ORDER = 10` is a placeholder guard).
+  - Reversal of a held transfer, and reverse_all on refunds (checks 2e, 2f).
+  - Webhook headers (event id) and product.route.* payload shape (check 2g).
