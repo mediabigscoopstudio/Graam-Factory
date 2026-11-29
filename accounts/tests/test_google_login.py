@@ -101,7 +101,7 @@ class GoogleLoginCallbackTests(HostTestCase):
         existing.refresh_from_db()
         self.assertTrue(existing.is_customer)
         self.assertTrue(existing.is_seller)
-        self.assertEqual(existing.seller_profile.onboarding_state, SellerProfile.NOT_STARTED)
+        self.assertEqual(existing.seller_profile.approval_status, SellerProfile.APPROVAL_DRAFT)
 
     @patch('accounts.views.exchange_code_for_identity')
     def test_unverified_email_is_rejected(self, mock_exchange):
@@ -134,5 +134,5 @@ class GoogleLoginCallbackTests(HostTestCase):
         )
 
         seller = User.objects.get(email='new.seller@example.com')
-        self.assertEqual(seller.seller_profile.onboarding_state, SellerProfile.NOT_STARTED)
+        self.assertEqual(seller.seller_profile.approval_status, SellerProfile.APPROVAL_DRAFT)
         self.assertIn('/onboarding/', response.url)

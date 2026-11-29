@@ -9,7 +9,7 @@ class PortalAccessMiddlewareTests(HostTestCase):
         CustomerProfile.objects.create(user=self.customer)
 
         self.seller = User.objects.create_user(email='seller@example.com', password='pw12345!')
-        SellerProfile.objects.create(user=self.seller, onboarding_state=SellerProfile.COMPLETED)
+        SellerProfile.objects.create(user=self.seller, approval_status=SellerProfile.APPROVAL_APPROVED)
 
         self.agent = User.objects.create_user(email='agent@example.com', password='pw12345!')
         StaffProfile.objects.create(user=self.agent, role=StaffProfile.SUPPORT_AGENT)
@@ -46,7 +46,7 @@ class PortalAccessMiddlewareTests(HostTestCase):
 
     def test_seller_cannot_view_another_sellers_data(self):
         other = User.objects.create_user(email='other-seller@example.com')
-        SellerProfile.objects.create(user=other, onboarding_state=SellerProfile.COMPLETED)
+        SellerProfile.objects.create(user=other, approval_status=SellerProfile.APPROVAL_APPROVED)
         self._login('seller@example.com')
         # The seller dashboard only ever renders request.user's own profile —
         # there is no endpoint that accepts another seller's id in Phase 1.
@@ -70,7 +70,7 @@ class PortalAccessMiddlewareTests(HostTestCase):
 
     def test_incomplete_seller_redirected_from_dashboard_to_onboarding(self):
         incomplete = User.objects.create_user(email='incomplete@example.com')
-        SellerProfile.objects.create(user=incomplete, onboarding_state=SellerProfile.NOT_STARTED)
+        SellerProfile.objects.create(user=incomplete, approval_status=SellerProfile.APPROVAL_DRAFT)
         self.client.force_login(incomplete)
         response = self.client.get('/dashboard/', HTTP_HOST=host_header('seller'))
         self.assertEqual(response.status_code, 302)

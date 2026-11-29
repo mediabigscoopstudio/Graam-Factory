@@ -1,0 +1,23 @@
+"""Shared factory helpers for accounts tests. Keep setup here, not copy-pasted."""
+from accounts.models import SellerProfile, StaffProfile, User
+
+PASSWORD = 'pw12345!'
+
+
+def make_user(email, **extra):
+    return User.objects.create_user(email=email, password=PASSWORD, **extra)
+
+
+def make_seller(email='seller@example.com', *, status=SellerProfile.APPROVAL_DRAFT, **profile_fields):
+    user = make_user(email)
+    profile = SellerProfile.objects.create(user=user, **profile_fields)
+    if status != SellerProfile.APPROVAL_DRAFT:
+        SellerProfile.objects.filter(pk=profile.pk).update(approval_status=status)
+        profile.refresh_from_db()
+    return profile
+
+
+def make_staff(email, role):
+    user = make_user(email)
+    StaffProfile.objects.create(user=user, role=role)
+    return user

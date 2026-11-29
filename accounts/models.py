@@ -1,6 +1,11 @@
 from django.contrib.auth.base_user import AbstractBaseUser, BaseUserManager
 from django.contrib.auth.models import PermissionsMixin
 from django.db import models
+from django.db.models import Q
+from django.utils import timezone
+
+from . import seller_states as states
+from .validators import validate_e164_phone, validate_gstin, validate_pan
 
 
 class UserManager(BaseUserManager):
@@ -88,6 +93,9 @@ class CustomerProfile(models.Model):
 
 
 class SellerProfile(models.Model):
+    # DEPRECATED (data foundation, Phase 1): superseded by `approval_status`.
+    # Kept only so the 0002 data migration can read it. Nothing in application
+    # code reads it; it will be removed by a later migration.
     NOT_STARTED = 'NOT_STARTED'
     IN_PROGRESS = 'IN_PROGRESS'
     COMPLETED = 'COMPLETED'
@@ -99,19 +107,124 @@ class SellerProfile(models.Model):
         (BLOCKED, 'Blocked'),
     ]
 
+    ENTITY_SHG = 'SHG'
+    ENTITY_ARTISAN_INDIVIDUAL = 'ARTISAN_INDIVIDUAL'
+    ENTITY_PROPRIETOR = 'PROPRIETOR'
+    ENTITY_PARTNERSHIP = 'PARTNERSHIP'
+    ENTITY_LLP = 'LLP'
+    ENTITY_PRIVATE_LTD = 'PRIVATE_LTD'
+    ENTITY_OTHER = 'OTHER'
+    ENTITY_TYPE_CHOICES = [
+        (ENTITY_SHG, 'Self-help group'),
+        (ENTITY_ARTISAN_INDIVIDUAL, 'Artisan (individual)'),
+        (ENTITY_PROPRIETOR, 'Proprietorship'),
+        (ENTITY_PARTNERSHIP, 'Partnership'),
+        (ENTITY_LLP, 'LLP'),
+        (ENTITY_PRIVATE_LTD, 'Private limited company'),
+        (ENTITY_OTHER, 'Other'),
+    ]
+
+    APPROVAL_DRAFT = states.DRAFT
+    APPROVAL_DOCS_SUBMITTED = states.DOCS_SUBMITTED
+    APPROVAL_UNDER_REVIEW = states.UNDER_REVIEW
+    APPROVAL_NEEDS_INFO = states.NEEDS_INFO
+    APPROVAL_APPROVED = states.APPROVED
+    APPROVAL_REJECTED = states.REJECTED
+    APPROVAL_SUSPENDED = states.SUSPENDED
+
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='seller_profile')
     onboarding_state = models.CharField(
-        max_length=20, choices=ONBOARDING_STATE_CHOICES, default=NOT_STARTED
+        max_length=20,
+        choices=ONBOARDING_STATE_CHOICES,
+        default=NOT_STARTED,
+        help_text='DEPRECATED. Use approval_status. Retained until the follow-up removal migration.',
     )
+    approval_status = models.CharField(
+        max_length=20,
+        choices=states.APPROVAL_STATUS_CHOICES,
+        default=states.DRAFT,
+        db_index=True,
+    )
+    approved_at = models.DateTimeField(null=True, blank=True)
+    approved_by = models.ForeignKey(
+        User,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name='+',
+    )
+
+    business_name = models.CharField(max_length=150, blank=True)
+    legal_name = models.CharField(max_length=150, blank=True)
+    entity_type = models.CharField(max_length=20, choices=ENTITY_TYPE_CHOICES, blank=True)
+    pan = models.CharField(max_length=10, blank=True, validators=[validate_pan])
+    gstin = models.CharField(max_length=15, blank=True, validators=[validate_gstin])
+    phone = models.CharField(max_length=16, blank=True, validators=[validate_e164_phone])
+    phone_verified_at = models.DateTimeField(null=True, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['phone'],
+                condition=Q(phone_verified_at__isnull=False),
+                name='uniq_verified_seller_phone',
+            ),
+        ]
+
     def __str__(self):
-        return f'Seller profile for {self.user.email} ({self.onboarding_state})'
+        return f'Seller profile for {self.user.email} ({self.approval_status})'
 
     @property
     def onboarding_complete(self):
-        return self.onboarding_state == self.COMPLETED
+        return self.approval_status == states.APPROVED
+
+    @property
+    def pan_masked(self):
+        """Last 4 characters only. Use this anywhere a PAN could be displayed."""
+        return f'******{self.pan[-4:]}' if self.pan else ''
+
+
+class ConsentRecord(models.Model):
+    """Append-only consent history. Changing consent creates a new row."""
+
+    PURPOSE_ORDER_MESSAGES = 'ORDER_MESSAGES'
+    PURPOSE_MARKETING = 'MARKETING'
+    PURPOSE_ANALYTICS = 'ANALYTICS'
+    PURPOSE_CHOICES = [
+        (PURPOSE_ORDER_MESSAGES, 'Order messages'),
+        (PURPOSE_MARKETING, 'Marketing'),
+        (PURPOSE_ANALYTICS, 'Analytics'),
+    ]
+
+    SOURCE_SIGNUP = 'SIGNUP'
+    SOURCE_FOOTER = 'FOOTER'
+    SOURCE_CHECKOUT = 'CHECKOUT'
+    SOURCE_SETTINGS = 'SETTINGS'
+    SOURCE_CHOICES = [
+        (SOURCE_SIGNUP, 'Sign-up'),
+        (SOURCE_FOOTER, 'Footer link'),
+        (SOURCE_CHECKOUT, 'Checkout'),
+        (SOURCE_SETTINGS, 'Account settings'),
+    ]
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='consent_records')
+    purpose = models.CharField(max_length=20, choices=PURPOSE_CHOICES)
+    granted = models.BooleanField()
+    policy_version = models.CharField(max_length=16)
+    source = models.CharField(max_length=20, choices=SOURCE_CHOICES)
+    granted_at = models.DateTimeField(default=timezone.now)
+    withdrawn_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-granted_at', '-pk']
+        indexes = [models.Index(fields=['user', 'purpose'], name='consent_user_purpose_idx')]
+
+    def __str__(self):
+        state = 'granted' if self.granted else 'withdrawn'
+        return f'{self.user.email} {self.purpose} {state}'
 
 
 class StaffProfile(models.Model):

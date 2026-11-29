@@ -14,7 +14,7 @@ def get_post_login_redirect(user, host_name):
     if host_name == 'seller':
         if not user.is_seller:
             return reverse('unauthorized', host='seller')
-        if user.seller_profile.onboarding_state == SellerProfile.COMPLETED:
+        if user.seller_profile.approval_status == SellerProfile.APPROVAL_APPROVED:
             return reverse('dashboard', host='seller')
         return reverse('onboarding', host='seller')
 

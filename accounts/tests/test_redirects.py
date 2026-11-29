@@ -17,12 +17,12 @@ class RedirectMatrixTests(TestCase):
 
     def test_seller_incomplete_onboarding_goes_to_onboarding(self):
         user = User.objects.create_user(email='seller1@example.com')
-        SellerProfile.objects.create(user=user, onboarding_state=SellerProfile.NOT_STARTED)
+        SellerProfile.objects.create(user=user, approval_status=SellerProfile.APPROVAL_DRAFT)
         self.assertIn('/onboarding/', get_post_login_redirect(user, 'seller'))
 
     def test_seller_completed_onboarding_goes_to_dashboard(self):
         user = User.objects.create_user(email='seller2@example.com')
-        SellerProfile.objects.create(user=user, onboarding_state=SellerProfile.COMPLETED)
+        SellerProfile.objects.create(user=user, approval_status=SellerProfile.APPROVAL_APPROVED)
         self.assertIn('/dashboard/', get_post_login_redirect(user, 'seller'))
 
     def test_customer_on_seller_host_is_unauthorized(self):
