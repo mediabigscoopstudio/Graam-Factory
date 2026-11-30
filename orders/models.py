@@ -193,6 +193,10 @@ class SellerOrder(models.Model):
     cancel_in_progress = models.BooleanField(
         default=False,
         help_text='Set when a cancellation starts. Accept, pack, dispatch and deliver refuse the order until it finishes.')
+    cancel_started_at = models.DateTimeField(
+        null=True, blank=True, help_text='When the cancellation was claimed. A claim left standing is resumed by a scheduled job.')
+    return_window_days = models.PositiveIntegerField(
+        null=True, blank=True, help_text='The return window in force when this order was delivered. Later fee changes do not move it.')
 
     class Meta:
         ordering = ['order', 'seller_id']

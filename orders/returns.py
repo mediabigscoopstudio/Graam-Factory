@@ -4,6 +4,7 @@ A customer can open a return on a DELIVERED seller order within `return_window_d
 return is open, the seller's payout is not released (release_due_payouts skips it). Approval is by lines
 (item and quantity); the refund amount comes from those lines through the payments refund services.
 """
+import dataclasses
 import datetime
 
 from django.core.exceptions import PermissionDenied, ValidationError
@@ -54,7 +55,11 @@ def open_return_request(seller_order, *, requested_by, reason_code, customer_not
         raise ValidationError('Choose a reason for the return.')
     if seller_order.status != SellerOrder.DELIVERED or seller_order.delivered_at is None:
         raise ValidationError('A return can only be opened after the order is delivered.')
-    window = datetime.timedelta(days=FeeConfig.current(now).return_window_days)
+    # The window is the one in force when the order was delivered. Older orders (no snapshot) use the current row.
+    days = seller_order.return_window_days
+    if days is None:
+        days = FeeConfig.current(now).return_window_days
+    window = datetime.timedelta(days=days)
     if now > seller_order.delivered_at + window:
         raise ValidationError('The return window for this order has closed.')
     checked = _lines(seller_order, lines)
@@ -146,8 +151,29 @@ def reject_return(return_request, *, actor, reason, request=None):
     return rr
 
 
+COMPLETED = 'completed'
+PENDING = 'pending'
+
+
+@dataclasses.dataclass(frozen=True)
+class RefundOutcome:
+    """What complete_refund achieved. `completed`: the refund is processed and the return is REFUNDED.
+    `pending`: the refund is still processing; the return stays APPROVED and calling again resumes it."""
+    outcome: str
+    return_request: ReturnRequest
+    refund: object
+
+    @property
+    def completed(self):
+        return self.outcome == COMPLETED
+
+
 def complete_refund(return_request, *, actor, gateway, confirm_amount_paise=None, request=None):
-    """Refund an approved return through the payments refund services (master only, retype above the threshold)."""
+    """Refund an approved return through the payments refund services (master only, retype above the threshold).
+
+    Returns a RefundOutcome. A gateway failure that leaves the refund unfinished raises ValidationError from the
+    payments service; a refund that is merely still processing returns outcome 'pending'.
+    """
     _require_staff(actor)
     from payments.models import Refund  # runtime imports: orders does not depend on payments at load time
     from payments.services import approve_refund, request_refund, resume_refund
@@ -169,11 +195,11 @@ def complete_refund(return_request, *, actor, gateway, confirm_amount_paise=None
     if refund.status != Refund.PROCESSED:
         # Razorpay calls or the ledger step are still outstanding. The return stays APPROVED, so a retry of
         # complete_refund finds this refund and resumes it.
-        return ReturnRequest.objects.get(pk=rr.pk)
+        return RefundOutcome(PENDING, ReturnRequest.objects.get(pk=rr.pk), refund)
     with transaction.atomic():
         rr = ReturnRequest.objects.select_for_update().get(pk=rr.pk)
         rr.status = ReturnRequest.REFUNDED
         rr.save(update_fields=['status'])
         log_action(actor=actor, action='RETURN_REFUNDED', target=rr, after={'refund_id': str(refund.pk)},
                    request=request)
-    return rr
+    return RefundOutcome(COMPLETED, rr, refund)

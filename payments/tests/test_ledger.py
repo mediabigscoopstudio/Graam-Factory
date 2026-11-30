@@ -216,7 +216,7 @@ class FeeConfigTests(TestCase):
     def test_seeded_row_is_in_force_after_migrations(self):
         row = FeeConfig.current(NOW)
         self.assertIsNotNone(row.pk)
-        self.assertEqual((row.commission_bps, row.fee_mode, row.payout_hold_days), (500, 'SELLER_COMMISSION', 7))
+        self.assertEqual((row.commission_bps, row.fee_mode, row.payout_hold_days), (500, 'SELLER_COMMISSION', 8))
 
     def test_missing_config_is_an_error_unless_a_test_asks_for_defaults(self):
         FeeConfig.objects.all().delete()

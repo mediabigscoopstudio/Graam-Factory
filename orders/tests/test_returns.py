@@ -159,7 +159,8 @@ class CompleteRefundTests(ReturnBase):
     def test_refund_goes_through_the_stage_2_services(self):
         rr = self._approved()
         done = complete_refund(rr, actor=self.staff, gateway=self.gateway, confirm_amount_paise=285000)
-        self.assertEqual(done.status, ReturnRequest.REFUNDED)
+        self.assertEqual(done.outcome, 'completed')
+        self.assertEqual(done.return_request.status, ReturnRequest.REFUNDED)
         refund = Refund.objects.get()
         self.assertEqual((refund.status, refund.amount_paise, refund.return_request), (Refund.PROCESSED, 285000, rr))
         assert_order_invariant(self.order)
@@ -181,7 +182,8 @@ class CompleteRefundTests(ReturnBase):
             complete_refund(rr, actor=self.staff, gateway=self.gateway)
         done = complete_refund(ReturnRequest.objects.get(pk=rr.pk), actor=self.staff, gateway=self.gateway,
                                confirm_amount_paise=285000)
-        self.assertEqual(done.status, ReturnRequest.REFUNDED)
+        self.assertEqual(done.outcome, 'completed')
+        self.assertEqual(done.return_request.status, ReturnRequest.REFUNDED)
 
     def test_subset_approval_refunds_only_the_approved_lines(self):
         category = self.line_b.variant.product.category

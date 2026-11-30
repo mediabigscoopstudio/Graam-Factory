@@ -123,7 +123,8 @@ def dispatch_order(seller_order, *, actor, carrier_name, tracking_number, tracki
 def mark_delivered(seller_order, *, actor, override_reason='', now=None, request=None):
     """DISPATCHED to DELIVERED. Starts the payout hold in the same transaction as the status change."""
     now = now or timezone.now()
-    release_after = now + datetime.timedelta(days=FeeConfig.current(now).payout_hold_days)
+    fees = FeeConfig.current(now)
+    release_after = now + datetime.timedelta(days=fees.payout_hold_days)
 
     def start_hold(locked):
         from payments.models import Transfer  # runtime import: orders does not depend on payments at load time
@@ -132,7 +133,8 @@ def mark_delivered(seller_order, *, actor, override_reason='', now=None, request
 
     return _step(seller_order, SellerOrder.DELIVERED, from_status=SellerOrder.DISPATCHED, actor=actor,
                  override_reason=override_reason, action='SELLER_ORDER_DELIVERED',
-                 set_fields=lambda so: {'delivered_at': now}, after=start_hold, request=request)
+                 set_fields=lambda so: {'delivered_at': now, 'return_window_days': fees.return_window_days},
+                 after=start_hold, request=request)
 
 
 def cancel_seller_order(seller_order, *, actor, reason, gateway, override_reason='', system=False,
@@ -155,7 +157,10 @@ def cancel_seller_order(seller_order, *, actor, reason, gateway, override_reason
             raise ValidationError(f'A {claimed.status.lower()} order cannot be cancelled. Use a return instead.')
         if not claimed.cancel_in_progress:
             claimed.cancel_in_progress = True
-            claimed.save(update_fields=['cancel_in_progress'])
+            claimed.cancel_started_at = now
+            claimed.cancel_reason = reason
+            claimed.cancelled_by = role if role in ('SELLER', 'CUSTOMER', 'MASTER', 'SYSTEM') else 'SYSTEM'
+            claimed.save(update_fields=['cancel_in_progress', 'cancel_started_at', 'cancel_reason', 'cancelled_by'])
 
     # 2. Refund. No lock held. Idempotent: a retry finds the refund it already made.
     lines = [(item, item.quantity - item.refunded_quantity) for item in claimed.items.select_related('seller_order')
@@ -181,9 +186,11 @@ def cancel_seller_order(seller_order, *, actor, reason, gateway, override_reason
                 item.save(update_fields=['restocked_quantity'])
         locked.status = SellerOrder.CANCELLED
         locked.cancel_in_progress = False
+        locked.cancel_started_at = None
         locked.cancelled_at = now
-        locked.cancel_reason = reason
-        locked.cancelled_by = role if role in ('SELLER', 'CUSTOMER', 'MASTER', 'SYSTEM') else 'SYSTEM'
+        locked.cancel_reason = locked.cancel_reason or reason
+        # Whoever claimed the cancellation stays the canceller, even if a scheduled job finishes it.
+        locked.cancelled_by = locked.cancelled_by or (role if role in ('SELLER', 'CUSTOMER', 'MASTER', 'SYSTEM') else 'SYSTEM')
         locked.save()
         order = Order.objects.select_for_update().get(pk=locked.order_id)
         if not order.seller_orders.exclude(status=SellerOrder.CANCELLED).exists():

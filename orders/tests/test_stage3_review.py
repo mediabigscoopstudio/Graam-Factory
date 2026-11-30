@@ -200,7 +200,7 @@ class CompleteRefundResumeTests(ReturnBase):
         self.assertEqual(refund.status, Refund.PROCESSING)
         self.gateway.fail_after = {}
         done = complete_refund(ReturnRequest.objects.get(pk=rr.pk), actor=self.staff, gateway=self.gateway)
-        self.assertEqual(done.status, ReturnRequest.REFUNDED)
+        self.assertEqual((done.outcome, done.return_request.status), ('completed', ReturnRequest.REFUNDED))
         self.assertEqual(Refund.objects.count(), 1)
         self.assertEqual(len([c for c in self.gateway.calls if c[0] == 'create_reversal']), 1)
 
@@ -209,7 +209,9 @@ class CompleteRefundResumeTests(ReturnBase):
         with mock.patch('payments.services.approve_refund') as approve:
             approve.return_value = mock.Mock(status=Refund.PROCESSING)
             result = complete_refund(rr, actor=self.staff, gateway=self.gateway)
-        self.assertEqual(result.status, ReturnRequest.APPROVED)
+        self.assertEqual((result.outcome, result.completed), ('pending', False))
+        self.assertEqual(result.return_request.status, ReturnRequest.APPROVED)
+        self.assertEqual(result.refund.status, Refund.PROCESSING)
 
 
 class AtomicSideEffectTests(FulfilmentBase):
@@ -239,10 +241,13 @@ class AtomicSideEffectTests(FulfilmentBase):
 
 
 class HoldEqualsReturnWindowTests(PaidOrderBase):
-    def test_the_current_row_sets_the_payout_hold_equal_to_the_return_window(self):
+    def test_the_current_row_holds_the_payout_one_day_past_the_return_window(self):
         row = FeeConfig.current(NOW)
-        self.assertEqual(row.payout_hold_days, row.return_window_days)
-        self.assertEqual(row.payout_hold_days, 7)
+        self.assertEqual(row.payout_hold_days, row.return_window_days + 1)
+        self.assertEqual((row.return_window_days, row.payout_hold_days), (7, 8))
+
+    def test_the_earlier_rows_stay_in_the_history(self):
+        self.assertTrue(FeeConfig.objects.filter(payout_hold_days=7, return_window_days=7).exists())  # Stage 3 review row
 
     def test_history_is_kept_and_both_values_stay_configurable(self):
         self.assertTrue(FeeConfig.objects.filter(payout_hold_days=2).exists())   # the original row is untouched
@@ -258,7 +263,7 @@ class HoldEqualsReturnWindowTests(PaidOrderBase):
         pack_order(so, actor=so.seller.user, now=NOW)
         dispatch_order(so, actor=so.seller.user, carrier_name='X', tracking_number='1', now=NOW)
         mark_delivered(so, actor=so.seller.user, now=NOW)
-        self.assertEqual(Transfer.objects.get(seller_order=so).release_after, NOW + datetime.timedelta(days=7))
+        self.assertEqual(Transfer.objects.get(seller_order=so).release_after, NOW + datetime.timedelta(days=8))
 
 
 class SystemRefundIsUnreachableTests(SimpleTestCase):
@@ -379,3 +384,108 @@ class CancelWithShippingAndDiscountTests(PaidOrderBase):
         self.assertEqual(terms['shipping'], 5000)    # shipping stays with the platform
         self.assertEqual(terms['customer'], 0)
         self.assertEqual(terms['holding'], 104000)
+
+
+class ResumeStuckCancelsTests(FulfilmentBase):
+    def _run(self):
+        from io import StringIO
+        out = StringIO()
+        with mock.patch('orders.management.commands.resume_stuck_cancels.Command._gateway', return_value=self.gateway):
+            call_command('resume_stuck_cancels', stdout=out, stderr=StringIO())
+        return out.getvalue()
+
+    def _stuck(self, minutes):
+        self.gateway.fail_after = {'create_refund': 0}
+        with self.assertRaises(ValidationError):
+            cancel_seller_order(self.a, actor=self.seller_user, reason='Out of stock', gateway=self.gateway,
+                                now=NOW - datetime.timedelta(minutes=minutes))
+        self.gateway.fail_after = {}
+
+    def test_a_claim_older_than_fifteen_minutes_is_finished_by_the_system(self):
+        self._stuck(16)
+        self.assertIn('Resumed 1', self._run())
+        so = SellerOrder.objects.get(pk=self.a.pk)
+        self.assertEqual((so.status, so.cancel_in_progress, so.cancel_started_at), (SellerOrder.CANCELLED, False, None))
+        self.assertEqual(so.cancelled_by, 'SELLER')        # the claimer is kept, not replaced by SYSTEM
+        self.assertEqual(so.cancel_reason, 'Out of stock')
+        self.assertEqual(Refund.objects.count(), 1)
+
+    def test_a_recent_claim_is_left_alone(self):
+        self._stuck(5)
+        self.assertIn('Resumed 0', self._run())
+        self.assertTrue(SellerOrder.objects.get(pk=self.a.pk).cancel_in_progress)
+
+    def test_a_claim_with_no_timestamp_counts_as_stuck(self):
+        self._stuck(1)
+        SellerOrder.objects.filter(pk=self.a.pk).update(cancel_started_at=None)
+        self.assertIn('Resumed 1', self._run())
+
+    def test_running_it_twice_changes_nothing_more(self):
+        self._stuck(30)
+        self._run()
+        self.assertIn('Resumed 0', self._run())
+        self.assertEqual(Refund.objects.count(), 1)
+
+
+class ReleaseTransferRecheckTests(ReturnBase):
+    def _transfer_ready(self):
+        Transfer.objects.filter(seller_order=self.b).update(release_after=NOW - datetime.timedelta(days=1))
+        return Transfer.objects.get(seller_order=self.b)
+
+    def test_a_return_opened_after_the_first_check_stops_the_call(self):
+        transfer = self._transfer_ready()
+        real = payment_services.payout_blockers
+        calls = []
+
+        def open_a_return_between_the_checks(seller_order):
+            calls.append(1)
+            if len(calls) == 2:      # the second look is the one just before the Razorpay call
+                self._open()
+            return real(seller_order)
+
+        with mock.patch('payments.services.payout_blockers', side_effect=open_a_return_between_the_checks):
+            with self.assertRaisesMessage(ValidationError, 'a return is open'):
+                payment_services.release_transfer(transfer, gateway=self.gateway, actor=None)
+        self.assertNotIn('release_transfer', [c[0] for c in self.gateway.calls])
+        self.assertEqual(Transfer.objects.get(pk=transfer.pk).status, Transfer.ON_HOLD)
+
+    def test_a_refund_in_flight_stops_the_call_even_when_forced(self):
+        transfer = self._transfer_ready()
+        refund = payment_services.request_refund(self.order, lines=[(self.line_b, 1)], reason_code='OTHER', note='',
+                                                 requested_by=self.staff)
+        with self.assertRaisesMessage(ValidationError, 'a refund is in progress'):
+            payment_services.release_transfer(transfer, gateway=self.gateway, actor=self.staff, force=True,
+                                              reason='Seller escalated')
+        self.assertNotIn('release_transfer', [c[0] for c in self.gateway.calls])
+        self.assertEqual(Refund.objects.get(pk=refund.pk).status, Refund.PENDING_APPROVAL)
+
+    def test_nothing_in_the_way_still_releases(self):
+        transfer = self._transfer_ready()
+        released = payment_services.release_transfer(transfer, gateway=self.gateway, actor=None)
+        self.assertEqual(released.status, Transfer.RELEASED)
+
+    def test_another_sellers_refund_does_not_block(self):
+        transfer = self._transfer_ready()
+        payment_services.request_refund(self.order, lines=[(self.line_a, 1)], reason_code='OTHER', note='',
+                                        requested_by=self.staff)
+        self.assertEqual(payment_services.release_transfer(transfer, gateway=self.gateway, actor=None).status,
+                         Transfer.RELEASED)
+
+
+class ReturnWindowSnapshotTests(ReturnBase):
+    def test_delivery_snapshots_the_window_in_force(self):
+        self.assertEqual(SellerOrder.objects.get(pk=self.b.pk).return_window_days, 7)
+
+    def test_a_later_fee_change_does_not_move_an_open_window(self):
+        FeeConfig.objects.create(effective_from=NOW + datetime.timedelta(seconds=1), commission_bps=500,
+                                 payout_hold_days=3, return_window_days=1)
+        # Inside the original 7 days, although the current row now says 1.
+        later = NOW + datetime.timedelta(days=3)
+        self.assertEqual(FeeConfig.current(later).return_window_days, 1)
+        self._open(now=later)
+
+    def test_an_order_with_no_snapshot_uses_the_current_window(self):
+        SellerOrder.objects.filter(pk=self.b.pk).update(return_window_days=None)
+        with self.assertRaises(ValidationError):
+            self._open(now=NOW + datetime.timedelta(days=8))
+        self._open(now=NOW + datetime.timedelta(days=6))

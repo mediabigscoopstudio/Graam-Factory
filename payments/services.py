@@ -171,6 +171,20 @@ def ensure_transfer_ids(order, *, gateway):
 
 # --- releasing a transfer (three steps, no lock during the call) ---------------
 
+def payout_blockers(seller_order):
+    """Why this seller order's payout must wait: an open return, or a refund in flight on this seller's lines.
+
+    Returns a list of short reasons, empty when nothing blocks. Another seller's refund does not count.
+    """
+    reasons = []
+    if ReturnRequest.objects.filter(seller_order=seller_order, status__in=ReturnRequest.OPEN_STATUSES).exists():
+        reasons.append('a return is open')
+    if RefundLine.objects.filter(order_item__seller_order=seller_order,
+                                 refund__status__in=[Refund.PENDING_APPROVAL, Refund.PROCESSING]).exists():
+        reasons.append('a refund is in progress')
+    return reasons
+
+
 def release_transfer(transfer, *, gateway, actor=None, reason='', force=False, request=None):
     """Release a held transfer: check, call Razorpay, record. Refused before delivery unless forced by master."""
     if actor is not None:
@@ -196,8 +210,15 @@ def release_transfer(transfer, *, gateway, actor=None, reason='', force=False, r
             raise ValidationError('A cancelled seller order cannot be paid out.')
         if not force and seller_order.status != SellerOrder.DELIVERED:
             raise ValidationError('The payout is held until this seller order is delivered.')
+        blockers = payout_blockers(seller_order)
+        if blockers:
+            raise ValidationError(f'The payout was not released: {" and ".join(blockers)}.')
 
-    # Step 2: Razorpay call. No lock held.
+    # Step 2: Razorpay call. No lock held. Look again immediately before the call: a return or a refund may
+    # have started since step 1, even though a forced release is the master's explicit choice.
+    blockers = payout_blockers(seller_order)
+    if blockers:
+        raise ValidationError(f'The payout was not released: {" and ".join(blockers)}.')
     try:
         gateway.release_transfer(transfer.razorpay_transfer_id)
     except GatewayError as error:
