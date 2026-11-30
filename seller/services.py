@@ -10,9 +10,12 @@ from accounts.permissions import ADMIN, SUPER_ADMIN
 from accounts.services import transition_seller
 from audit.services import log_action
 from catalogue.constants import WHOLE_SELLER_MANDATORY
-from catalogue.services import missing_documents, pause_non_compliant_products, pause_products_for
+from catalogue.models import Category, CategoryDocumentRequirement, DocumentType, ProductVariant
+from catalogue.services import (
+    category_is_visible, missing_documents, pause_non_compliant_products, pause_products_for, save_variant,
+)
 
-from .models import SellerCategory, SellerDocument
+from .models import SellerCategory, SellerDocument, ShipFromAddress, Stock
 from .validators import sniff_content_type, validate_document_upload
 
 STAFF_ROLES = (ADMIN, SUPER_ADMIN)
@@ -109,7 +112,7 @@ def upload_document(seller, document_type, file, *, actor, seller_category=None,
         return document
 
 
-def submit_documents(seller, *, actor, declaration_accepted, request=None):
+def submit_documents(seller, *, actor, declaration_accepted, require_profile=False, request=None):
     """Seller taps approve on the declaration. Submission goes straight to UNDER_REVIEW.
 
     Moves DRAFT to DOCS_SUBMITTED to UNDER_REVIEW in one transaction, once the
@@ -119,6 +122,10 @@ def submit_documents(seller, *, actor, declaration_accepted, request=None):
     _require_seller(seller, actor)
     if not declaration_accepted:
         raise ValidationError('Please read the declaration and accept it to submit your documents.')
+    if require_profile:
+        incomplete = profile_gaps(seller)
+        if incomplete:
+            raise ValidationError('Finish your profile first: ' + ', '.join(incomplete) + '.')
     present = set(
         SellerDocument.objects.filter(
             seller=seller,
@@ -135,6 +142,10 @@ def submit_documents(seller, *, actor, declaration_accepted, request=None):
     if missing:
         raise ValidationError(f'Missing required documents: {", ".join(missing)}.')
 
+    if seller.approval_status == SellerProfile.APPROVAL_NEEDS_INFO:
+        return transition_seller(seller, SellerProfile.APPROVAL_UNDER_REVIEW, actor=actor,
+                                 note='Seller sent the information that was asked for.', request=request)
+
     with transaction.atomic():
         seller = transition_seller(
             seller,
@@ -150,6 +161,13 @@ def submit_documents(seller, *, actor, declaration_accepted, request=None):
             note='Submitted for review automatically.',
             request=request,
         )
+
+
+def reopen_application(seller, *, actor, request=None):
+    """A rejected seller starts again: REJECTED back to DRAFT. Their documents stay on file."""
+    _require_seller(seller, actor)
+    return transition_seller(seller, SellerProfile.APPROVAL_DRAFT, actor=actor,
+                             note='Seller reopened the application.', request=request)
 
 
 def start_document_review(document, *, actor, request=None):
@@ -295,3 +313,171 @@ def expire_documents(today=None, *, request=None):
             )
 
     return expired_count
+
+
+# --- the seller's own onboarding steps ---------------------------------------------------------------------
+
+PROFILE_FIELDS = ('business_name', 'entity_type', 'phone', 'maker_story', 'state', 'pincode')
+PROFILE_REQUIRED = {
+    'business_name': 'business name', 'entity_type': 'type of seller', 'phone': 'phone', 'maker_story': 'maker story',
+    'state': 'state', 'pincode': 'pincode',
+}
+EDITABLE_PROFILE_STATUSES = (
+    SellerProfile.APPROVAL_DRAFT, SellerProfile.APPROVAL_NEEDS_INFO, SellerProfile.APPROVAL_APPROVED,
+    SellerProfile.APPROVAL_DOCS_SUBMITTED, SellerProfile.APPROVAL_UNDER_REVIEW,
+)
+
+
+def profile_gaps(seller):
+    """Names of the profile items still empty, including the pick-up address."""
+    seller = SellerProfile.objects.get(pk=seller.pk)
+    gaps = [label for field, label in PROFILE_REQUIRED.items() if not getattr(seller, field)]
+    if not seller.ship_from_addresses.filter(is_default=True, is_active=True).exists():
+        gaps.append('pick-up address')
+    return gaps
+
+
+def update_profile(seller, *, actor, values, address, request=None):
+    """Save the seller's profile and their default pick-up address (where orders ship from).
+
+    `values`: the PROFILE_FIELDS. `address`: line1, line2 (optional) and city. The pick-up address takes its state,
+    pincode and phone from the profile, so the seller types each once.
+    """
+    _require_seller(seller, actor)
+    unexpected = set(values) - set(PROFILE_FIELDS)
+    if unexpected:
+        raise ValidationError(f'Unsupported profile fields: {sorted(unexpected)}.')
+    with transaction.atomic():
+        profile = SellerProfile.objects.select_for_update().get(pk=seller.pk)
+        if profile.approval_status not in EDITABLE_PROFILE_STATUSES:
+            raise ValidationError('This seller account cannot be edited right now.')
+        changed = []
+        for field, value in values.items():
+            value = (value or '').strip() if isinstance(value, str) else value
+            if getattr(profile, field) != value:
+                setattr(profile, field, value)
+                changed.append(field)
+        profile.full_clean(exclude=['user', 'onboarding_state', 'approval_status', 'pan', 'gstin', 'legal_name'])
+        profile.save()
+
+        line1, city = (address.get('line1') or '').strip(), (address.get('city') or '').strip()
+        if not line1 or not city:
+            raise ValidationError('Enter the pick-up address: street and city.')
+        ship_from = profile.ship_from_addresses.filter(is_default=True).first() or ShipFromAddress(
+            seller=profile, is_default=True)
+        wanted = {'label': 'Main pick-up', 'contact_name': profile.business_name or actor.get_full_name(),
+                  'phone': profile.phone, 'line1': line1, 'line2': (address.get('line2') or '').strip(),
+                  'city': city, 'state': profile.state, 'pincode': profile.pincode, 'is_active': True}
+        if ship_from.pk is None or any(getattr(ship_from, k) != v for k, v in wanted.items()):
+            for key, value in wanted.items():
+                setattr(ship_from, key, value)
+            ship_from.full_clean(exclude=['seller'])
+            ship_from.save()
+            changed.append('pickup_address')
+        if changed:
+            log_action(actor=actor, action='SELLER_PROFILE_UPDATED', target=profile, after={'fields': changed},
+                       request=request)
+    return profile
+
+
+def apply_for_category(seller, category, *, actor, request=None):
+    """Ask to sell in a category. Creates the application as PENDING_DOCS."""
+    _require_seller(seller, actor)
+    if seller.approval_status in (SellerProfile.APPROVAL_REJECTED, SellerProfile.APPROVAL_SUSPENDED):
+        raise ValidationError('This seller account cannot apply for categories right now.')
+    if not category_is_visible(category):
+        raise ValidationError('That category is not open for applications.')
+    with transaction.atomic():
+        application, created = SellerCategory.objects.get_or_create(seller=seller, category=category)
+        if not created:
+            raise ValidationError('You have already applied for this category.')
+        log_action(actor=actor, action='SELLER_CATEGORY_APPLIED', target=application,
+                   after={'category': category.name, 'status': application.status}, request=request)
+    return application
+
+
+def _current_documents(seller):
+    return SellerDocument.objects.filter(seller=seller, is_current=True).select_related('document_type')
+
+
+def document_checklist(seller):
+    """What this seller has to upload, with what is on file for each. One row per document."""
+    documents = list(_current_documents(seller))
+    rows = []
+
+    def row(document_type, category=None, seller_category=None):
+        on_file = next((d for d in documents if d.document_type_id == document_type.pk
+                        and d.seller_category_id == (seller_category.pk if seller_category else None)), None)
+        rows.append({'document_type': document_type, 'category': category, 'seller_category': seller_category,
+                     'document': on_file, 'key': f'{document_type.pk}-{seller_category.pk if seller_category else 0}'})
+
+    types = {t.code: t for t in DocumentType.objects.filter(is_active=True)}
+    for code in WHOLE_SELLER_MANDATORY:
+        if code in types:
+            row(types[code])
+    for application in SellerCategory.objects.filter(seller=seller).select_related('category').order_by('pk'):
+        requirements = CategoryDocumentRequirement.objects.filter(
+            category=application.category, is_mandatory=True).select_related('document_type')
+        for requirement in requirements:
+            if requirement.applies_to(seller):
+                row(requirement.document_type, application.category, application)
+    return rows
+
+
+def category_documents_missing(seller_category):
+    """Mandatory documents for this category application that have not been uploaded at all."""
+    seller = seller_category.seller
+    wanted = [r for r in document_checklist(seller) if r['seller_category'] == seller_category]
+    return [r['document_type'].code for r in wanted
+            if r['document'] is None or r['document'].status in (SellerDocument.REJECTED, SellerDocument.EXPIRED)]
+
+
+def submit_category_for_review(seller_category, *, actor, request=None):
+    """The seller asks the master to review a category application once its documents are uploaded."""
+    _require_seller(seller_category.seller, actor)
+    with transaction.atomic():
+        application = SellerCategory.objects.select_for_update().get(pk=seller_category.pk)
+        if application.status not in (SellerCategory.PENDING_DOCS, SellerCategory.NEEDS_INFO):
+            raise ValidationError(f'This application is {application.get_status_display().lower()}, so it cannot be sent now.')
+        missing = category_documents_missing(application)
+        if missing:
+            raise ValidationError('Upload these documents first: ' + ', '.join(missing) + '.')
+        before = application.status
+        application.status = SellerCategory.UNDER_REVIEW
+        application.save(update_fields=['status'])
+        log_action(actor=actor, action='SELLER_CATEGORY_STATUS_CHANGED', target=application,
+                   before={'status': before}, after={'status': application.status},
+                   note='Seller sent the application for review.', request=request)
+    return application
+
+
+def save_variant_with_stock(product, *, actor, variant=None, stock=None, request=None, **fields):
+    """Save a variant and, when `stock` is given, how many are on the shelf. One step for the seller."""
+    with transaction.atomic():
+        saved = save_variant(product, actor=actor, variant=variant, request=request, **fields)
+        if stock is not None:
+            set_variant_stock(saved, actor=actor, quantity=stock, request=request)
+    return saved
+
+
+def set_variant_stock(variant, *, actor, quantity, request=None):
+    """Set units on hand at the seller's default pick-up address. Cannot go below what is reserved for orders."""
+    variant = ProductVariant.objects.select_related('product__seller').get(pk=variant.pk)
+    _require_seller(variant.product.seller, actor)
+    quantity = int(quantity)
+    if quantity < 0:
+        raise ValidationError('Stock cannot be negative.')
+    ship_from = variant.product.seller.ship_from_addresses.filter(is_default=True, is_active=True).first()
+    if ship_from is None:
+        raise ValidationError('Add your pick-up address before entering stock.')
+    with transaction.atomic():
+        stock, _ = Stock.objects.select_for_update().get_or_create(variant=variant, ship_from=ship_from)
+        if quantity < stock.quantity_reserved:
+            raise ValidationError(f'{stock.quantity_reserved} unit(s) are reserved for open orders, so stock cannot go below that.')
+        before = stock.quantity_on_hand
+        if before != quantity:
+            stock.quantity_on_hand = quantity
+            stock.save(update_fields=['quantity_on_hand', 'updated_at'])
+            log_action(actor=actor, action='STOCK_SET', target=variant, before={'on_hand': before},
+                       after={'on_hand': quantity}, request=request)
+    return stock

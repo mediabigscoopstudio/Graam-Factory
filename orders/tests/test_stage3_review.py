@@ -398,7 +398,7 @@ class ResumeStuckCancelsTests(FulfilmentBase):
         self.gateway.fail_after = {'create_refund': 0}
         with self.assertRaises(ValidationError):
             cancel_seller_order(self.a, actor=self.seller_user, reason='Out of stock', gateway=self.gateway,
-                                now=NOW - datetime.timedelta(minutes=minutes))
+                                now=timezone.now() - datetime.timedelta(minutes=minutes))
         self.gateway.fail_after = {}
 
     def test_a_claim_older_than_fifteen_minutes_is_finished_by_the_system(self):

@@ -2,7 +2,7 @@ from django.urls import path
 
 from accounts.views import logout_view, unauthorized_view
 
-from . import views
+from . import onboarding, products, views
 
 urlpatterns = [
     path('', views.index_view, name='index'),
@@ -10,5 +10,21 @@ urlpatterns = [
     path('logout/', logout_view, name='logout'),
     path('unauthorized/', unauthorized_view, name='unauthorized'),
     path('dashboard/', views.dashboard_view, name='dashboard'),
-    path('onboarding/', views.onboarding_view, name='onboarding'),
+    path('onboarding/', onboarding.onboarding_view, name='onboarding'),
+    path('onboarding/profile/', onboarding.profile_save_view, name='profile_save'),
+    path('onboarding/categories/apply/', onboarding.category_apply_view, name='category_apply'),
+    path('onboarding/categories/<int:pk>/submit/', onboarding.category_submit_view, name='category_submit'),
+    path('onboarding/documents/upload/', onboarding.document_upload_view, name='document_upload'),
+    path('onboarding/documents/submit/', onboarding.documents_submit_view, name='documents_submit'),
+    path('onboarding/reopen/', onboarding.reopen_view, name='reopen'),
+    path('products/', products.product_list_view, name='products_list'),
+    path('products/new/', products.product_create_view, name='product_create'),
+    path('products/<int:pk>/', products.product_detail_view, name='product_detail'),
+    path('products/<int:pk>/edit/', products.product_edit_view, name='product_edit'),
+    path('products/<int:pk>/variants/save/', products.variant_save_view, name='variant_save'),
+    path('products/<int:pk>/images/add/', products.image_add_view, name='image_add'),
+    path('products/<int:pk>/images/<int:image_pk>/primary/', products.image_primary_view, name='image_primary'),
+    path('products/<int:pk>/images/<int:image_pk>/remove/', products.image_remove_view, name='image_remove'),
+    path('products/<int:pk>/submit/', products.product_submit_view, name='product_submit'),
+    path('products/<int:pk>/publish/', products.product_publish_view, name='product_publish'),
 ]

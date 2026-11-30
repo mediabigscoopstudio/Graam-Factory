@@ -1,0 +1,42 @@
+{% load static gf_ui %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}{{ page_title }}{% endblock %} · Graam Factory Sellers</title>
+<link rel="icon" type="image/webp" href="{% static 'logos/vector.webp' %}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'css/gf-ui.css' %}">
+</head>
+<body>
+<a class="sr-only" href="#main">Skip to content</a>
+<div class="gf-app">
+  <aside class="gf-sidebar" aria-label="Seller navigation">
+    <a class="gf-sidebar-logo" href="{% url 'dashboard' %}"><span>Graam Factory</span></a>
+    <nav>
+      <ul class="gf-nav">
+        <li><a class="gf-nav-link" href="{% url 'dashboard' %}"{% if active_nav == 'dashboard' %} aria-current="page"{% endif %}>Dashboard</a></li>
+        <li><a class="gf-nav-link" href="{% url 'onboarding' %}"{% if active_nav == 'onboarding' %} aria-current="page"{% endif %}>Get approved</a></li>
+        <li><a class="gf-nav-link" href="{% url 'products_list' %}"{% if active_nav == 'products' %} aria-current="page"{% endif %}>Products</a></li>
+      </ul>
+    </nav>
+  </aside>
+  <div class="gf-main">
+    <header class="gf-topbar">
+      <span class="gf-topbar-title">{{ page_title }}</span>
+      <div class="gf-topbar-user">
+        <span>{{ request.user.get_full_name }}</span>
+        <form class="gf-form-inline" method="post" action="{% url 'logout' %}">{% csrf_token %}
+          <button type="submit" class="gf-btn gf-btn--small gf-btn--ghost">Log out</button></form>
+      </div>
+    </header>
+    <main id="main" class="gf-content" tabindex="-1">{% block content %}{% endblock %}</main>
+  </div>
+</div>
+{% if messages %}<div class="gf-toasts" aria-live="polite">{% for message in messages %}{% include 'ui/toast.html' with message=message %}{% endfor %}</div>{% endif %}
+{% block dialogs %}{% endblock %}
+<script src="{% static 'js/gf-ui.js' %}" defer></script>
+</body>
+</html>

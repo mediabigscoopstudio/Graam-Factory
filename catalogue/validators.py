@@ -41,3 +41,32 @@ def validate_claims(value):
     unknown = [claim for claim in value if claim not in CLAIMS]
     if unknown:
         raise ValidationError(f'Unknown claims: {unknown}.')
+
+
+# --- product photos ---------------------------------------------------------------------------------------
+
+MAX_IMAGE_BYTES = 5 * 1024 * 1024
+MAX_IMAGES_PER_PRODUCT = 8
+ALLOWED_IMAGE_FORMATS = {'JPEG': 'image/jpeg', 'PNG': 'image/png', 'WEBP': 'image/webp'}
+
+
+def validate_product_image(file):
+    """Photos must be a real JPEG, PNG or WebP of at most 5 MB. The bytes are checked, not the file name."""
+    from PIL import Image, UnidentifiedImageError
+
+    size = getattr(file, 'size', 0) or 0
+    if size <= 0:
+        raise ValidationError('The photo is empty.')
+    if size > MAX_IMAGE_BYTES:
+        raise ValidationError(f'The photo is larger than {MAX_IMAGE_BYTES // (1024 * 1024)} MB.')
+    try:
+        file.seek(0)
+        image = Image.open(file)
+        image_format = image.format
+        image.verify()
+    except (UnidentifiedImageError, OSError, SyntaxError, ValueError):
+        raise ValidationError('That file is not a readable image. Use a JPEG, PNG or WebP photo.')
+    finally:
+        file.seek(0)
+    if image_format not in ALLOWED_IMAGE_FORMATS:
+        raise ValidationError('Photos must be JPEG, PNG or WebP.')

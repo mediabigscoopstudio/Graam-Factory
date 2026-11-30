@@ -17,6 +17,7 @@ from audit.services import log_action
 
 from . import constants as c
 from .claims import CLAIMS
+from .validators import MAX_IMAGES_PER_PRODUCT, validate_product_image
 from .models import Category, CategoryDocumentRequirement, DocumentType, Product, ProductImage, ProductVariant
 
 PRODUCT_SELLER = 'SELLER'
@@ -191,11 +192,12 @@ def create_product(seller, category, *, actor, request=None, **fields):
         raise PermissionDenied('Only the seller can create products.')
     if not category_is_visible(category):
         raise ValidationError('This category is hidden and cannot take new products.')
-    if seller.approval_status != SellerProfile.APPROVAL_APPROVED:
-        raise ValidationError('The seller must be approved before creating products.')
+    # A seller who is still being approved can fill in drafts. Publishing is what needs approval.
+    if seller.approval_status in (SellerProfile.APPROVAL_REJECTED, SellerProfile.APPROVAL_SUSPENDED):
+        raise ValidationError('This seller account cannot add products right now.')
     seller_category = SellerCategory.objects.filter(seller=seller, category=category).first()
-    if seller_category is None or seller_category.status != 'APPROVED':
-        raise ValidationError('The seller must be approved for this category before creating products.')
+    if seller_category is None or seller_category.status in ('REJECTED', 'SUSPENDED'):
+        raise ValidationError('Apply for this category before adding products to it.')
 
     unexpected = set(fields) - PRODUCT_CREATE_FIELDS
     if unexpected:
@@ -412,7 +414,16 @@ def save_variant(product, *, actor, request=None, variant=None, **fields):
 
 
 def add_product_image(product, *, actor, file, alt_text, is_primary=False, sort_order=0, request=None):
+    validate_product_image(file)
+    is_primary_requested = is_primary
+    if not (alt_text or '').strip():
+        raise ValidationError('Describe the photo in a few words (for people who cannot see it).')
+
     def mutate(current):
+        if current.images.count() >= MAX_IMAGES_PER_PRODUCT:
+            raise ValidationError(f'A product can have at most {MAX_IMAGES_PER_PRODUCT} photos.')
+        # The first photo is the primary one.
+        is_primary = is_primary_requested or not current.images.filter(is_primary=True).exists()
         if is_primary:
             current.images.filter(is_primary=True).update(is_primary=False)
         image = ProductImage(
@@ -430,6 +441,25 @@ def add_product_image(product, *, actor, file, alt_text, is_primary=False, sort_
         product, actor=actor, request=request, summary=['image:added'], mutate=mutate
     )
     return image
+
+
+def remove_product_image(image, *, actor, request=None):
+    """Delete a photo. If it was the primary one, the next photo becomes primary."""
+    def mutate(current):
+        photo = current.images.get(pk=image.pk)
+        was_primary = photo.is_primary
+        photo.file.delete(save=False)
+        photo.delete()
+        if was_primary:
+            replacement = current.images.order_by('sort_order', 'pk').first()
+            if replacement is not None:
+                replacement.is_primary = True
+                replacement.save(update_fields=['is_primary'])
+        return None
+
+    _product, _ = _edit_content(
+        image.product, actor=actor, request=request, summary=['image:removed'], mutate=mutate
+    )
 
 
 def set_primary_image(image, *, actor, request=None):
@@ -761,6 +791,8 @@ def review_product(product, *, actor, decision, checklist, reason='', reason_cod
     reason, reason_code = (reason or '').strip(), (reason_code or '').strip()
     with transaction.atomic():
         product = Product.objects.select_for_update().select_related('seller', 'category').get(pk=product.pk)
+        if product.status != c.PRODUCT_SUBMITTED:
+            raise InvalidProductTransition(f'Only a submitted product can be reviewed (it is {product.status}).')
         required = required_checklist_keys(product)
         if decision == 'approve':
             if is_regulated(product) and not (product.regulatory_details or '').strip():

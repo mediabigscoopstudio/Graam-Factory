@@ -1,8 +1,20 @@
-{% extends "base/_auth_base.html" %}
-{% block title %}Seller Dashboard — Graam Factory{% endblock %}
+{% extends "seller/base.html" %}
+{% load gf_ui %}
 {% block content %}
-  <p class="auth-eyebrow">Graam Factory</p>
-  <h1 class="auth-title">Seller Dashboard</h1>
-  <p class="auth-footnote">Signed in as {{ user.email }}. The full seller dashboard ships in a later phase.</p>
-  <form method="post" action="{% url 'logout' %}">{% csrf_token %}<button type="submit" class="btn-submit">Log out</button></form>
+{% include "ui/page_header.html" with eyebrow="Seller" title=seller.business_name|default:"Welcome" subtitle="Where things stand." %}
+<div class="gf-card">
+  <div class="gf-card-head"><h2>Your account</h2>{% include "ui/status_chip.html" with status=seller.approval_status label=seller.get_approval_status_display %}</div>
+  {% if status_reason %}<p><strong>From the Graam Factory team:</strong> {{ status_reason }}</p>{% endif %}
+  {% if seller.approval_status != "APPROVED" %}<p>You can prepare products now, but you cannot publish until you are approved.
+    <a class="gf-btn gf-btn--lime" href="{% url 'onboarding' %}">Continue getting approved</a></p>
+  {% elif gaps %}<p>Your profile is missing: {{ gaps|join:", " }}. <a class="gf-row-link" href="{% url 'onboarding' %}">Finish it</a>.</p>
+  {% else %}<p>You are approved.</p>{% endif %}
+</div>
+<div class="gf-grid gf-grid--stats" style="margin-top:16px;">
+  {% include "ui/stat_card.html" with label="Waiting for review" value=waiting %}
+  {% include "ui/stat_card.html" with label="Sent back to you" value=sent_back tone="pink" %}
+  {% include "ui/stat_card.html" with label="Approved, ready to publish" value=ready tone="lime" %}
+  {% include "ui/stat_card.html" with label="Live" value=live tone="green" %}
+</div>
+<p style="margin-top:16px;"><a class="gf-btn gf-btn--lime" href="{% url 'products_list' %}">Your products</a></p>
 {% endblock %}

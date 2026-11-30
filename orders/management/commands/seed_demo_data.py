@@ -184,6 +184,8 @@ class Command(BaseCommand):
         profile = SellerProfile.objects.create(
             user=user, business_name=name, legal_name=f'{name} (demo)', entity_type=entity, pan=pan,
             phone=f'+9198000{zlib.crc32(slug.encode()) % 100000:05d}',
+            maker_story=f'DEMO: {name} is made up for local viewing. No real people or products.',
+            state='Uttar Pradesh', pincode='284001',
         )
         ShipFromAddress.objects.create(
             seller=profile, label='DEMO Workshop', contact_name='DEMO Contact', phone='+919876543210',

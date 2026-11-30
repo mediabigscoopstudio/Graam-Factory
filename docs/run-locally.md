@@ -1,14 +1,14 @@
 # Run Graam Factory locally
 
-Branch: `phase2bc-master-catalogue` (stacked on Stage 4 and the onboarding branch).
-Step 5 runs more migrations than before (`orders` 0008 and 0009, `catalogue` 0003), so run `migrate` again after switching branch.
+Branch: `phase2bc-seller-screens` (stacked on `phase2bc-master-catalogue`, which is stacked on Stage 4).
+Step 5 runs more migrations than before (`orders` 0008 and 0009, `catalogue` 0003, `accounts` 0003), so run `migrate` again after switching branch.
 Python 3.14, PostgreSQL, Django 6.1.
 
 ## 1. Get the branch
 ```
 cd /Volumes/Juggernut_Assist/Projects/Graamfactory/graam_factory
 git fetch origin
-git checkout phase2bc-master-catalogue
+git checkout phase2bc-seller-screens
 ```
 
 ## 2. Install
@@ -95,6 +95,26 @@ Modern browsers send `*.localhost` to 127.0.0.1. If yours does not, add this lin
    section described below.
 
 Master login is email and password only. There is no Google sign-in on the master host. Five wrong attempts lock that email and IP for 15 minutes.
+
+### Seller screens (seller host)
+Base URL `http://seller.localhost:8000`. Sign in with Google (an account that signs in becomes a seller with a draft profile), or
+look at the demo sellers without Google:
+```
+python manage.py seed_demo_data
+python manage.py demo_seller_session approved     # draft | review | needsinfo | approved | rejected | suspended
+```
+That prints a cookie value (DEBUG only, demo sellers only). In the browser's developer tools for
+`seller.localhost:8000`, add a cookie named `sessionid` with that value, then open `/dashboard/`.
+
+| Screen | URL | What to check |
+|---|---|---|
+| Get approved | `/onboarding/` | 1 profile (name, type, phone, story, state, pincode, pick-up address), 2 categories to apply for (from the visible tree) and send for review, 3 documents with upload and the team's note on a rejected one, 4 submit with the declaration. The status box shows the master's reason when sent back or rejected, and "Start again" after a rejection. |
+| Products | `/products/` | Status, and the team's note on sent-back and rejected products. |
+| Add or open a product | `/products/new/`, `/products/<id>/` | Details, claims, licence and label details, variants with SKU, price, MRP and stock, up to 8 photos (JPEG, PNG or WebP, 5 MB) with one main photo, Submit for review, and Publish when approved. The decision box shows the reason, the reason code and which checks passed. |
+
+A seller who is not approved can fill everything in, but Publish stays disabled and the service refuses it.
+Editing an approved or live product sends it back for review. Every seller sees only their own data: another
+seller's product or application is a 404.
 
 ### Catalogue screens, all master-only
 Run `python manage.py seed_demo_data` first. Base URL `http://master.localhost:8000`.

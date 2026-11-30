@@ -82,17 +82,37 @@ class CreateProductTests(CatalogueScenario):
         second = create_product(self.profile, self.food, actor=self.owner, **self._fields())
         self.assertNotEqual(first.slug, second.slug)
 
-    def test_refused_for_unapproved_seller(self):
+    def test_a_seller_still_being_approved_can_fill_in_a_draft_but_not_publish_it(self):
         pending = make_seller('pending@example.com')
         make_seller_category(pending, self.food)
-        with self.assertRaises(ValidationError):
-            create_product(pending, self.food, actor=pending.user, **self._fields())
+        product = create_product(pending, self.food, actor=pending.user, **self._fields())
+        self.assertEqual(product.status, c.PRODUCT_DRAFT)
+        Product.objects.filter(pk=product.pk).update(status=c.PRODUCT_APPROVED)
+        with self.assertRaisesMessage(ValidationError, 'seller is not approved'):
+            publish_product(product, actor=pending.user)
 
-    def test_refused_for_unapproved_category(self):
+    def test_refused_for_a_rejected_or_suspended_seller(self):
+        for status in (SellerProfile.APPROVAL_REJECTED, SellerProfile.APPROVAL_SUSPENDED):
+            seller = make_seller(f'{status.lower()}@example.com', status=status)
+            make_seller_category(seller, self.food)
+            with self.subTest(status=status), self.assertRaises(ValidationError):
+                create_product(seller, self.food, actor=seller.user, **self._fields())
+
+    def test_a_draft_can_be_started_in_a_category_still_under_review_but_not_published(self):
         condiments = make_category('Condiments')
         make_seller_category(self.profile, condiments, status=SellerCategory.UNDER_REVIEW)
-        with self.assertRaises(ValidationError):
-            create_product(self.profile, condiments, actor=self.owner, **self._fields())
+        product = create_product(self.profile, condiments, actor=self.owner, **self._fields())
+        self.assertEqual(product.status, c.PRODUCT_DRAFT)
+        Product.objects.filter(pk=product.pk).update(status=c.PRODUCT_APPROVED)
+        with self.assertRaisesMessage(ValidationError, 'not approved for this category'):
+            publish_product(product, actor=self.owner)
+
+    def test_refused_for_a_rejected_or_suspended_category(self):
+        for status in (SellerCategory.REJECTED, SellerCategory.SUSPENDED):
+            condiments = make_category(f'Condiments {status}')
+            make_seller_category(self.profile, condiments, status=status)
+            with self.subTest(status=status), self.assertRaises(ValidationError):
+                create_product(self.profile, condiments, actor=self.owner, **self._fields())
 
     def test_refused_for_category_with_no_seller_category_row(self):
         spices = make_category('Spices')

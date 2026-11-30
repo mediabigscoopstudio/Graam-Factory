@@ -43,7 +43,10 @@ class CatalogueBase(TestCase):
         make_seller_category(self.seller, self.crafts)
 
     def submitted(self, title='Mango Pickle', category=None):
-        return make_product(self.seller, category or self.food, status=c.PRODUCT_SUBMITTED, title=title)
+        product = make_product(self.seller, category or self.food, status=c.PRODUCT_SUBMITTED, title=title)
+        Product.objects.filter(pk=product.pk).update(regulatory_details='FSSAI 10000000000000')
+        product.refresh_from_db()
+        return product
 
 
 # --- category rules --------------------------------------------------------------------------------------
@@ -421,6 +424,7 @@ class ScreenFlowTests(MasterHostTestCase):
         make_seller_category(self.seller, self.food)
         make_seller_category(self.seller, self.crafts)
         self.product = make_product(self.seller, self.food, status=c.PRODUCT_SUBMITTED, title='Mango Pickle')
+        Product.objects.filter(pk=self.product.pk).update(regulatory_details='FSSAI 10000000000000')
         sign_in_master(self.client, self.master)
 
     def decide(self, **data):

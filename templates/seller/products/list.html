@@ -1,0 +1,16 @@
+{% extends "seller/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Seller" title="Products" subtitle="Add products, send them for review, and publish them once they are approved." %}
+<p><a class="gf-btn gf-btn--lime" href="{% url 'product_create' %}">Add a product</a></p>
+<div class="gf-card gf-card--flush">
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Your products</caption>
+    <thead><tr><th scope="col">Product</th><th scope="col">Category</th><th scope="col">Status</th><th scope="col">Note from the team</th></tr></thead>
+    <tbody>{% for product in products %}<tr>
+      <td><a class="gf-row-link" href="{% url 'product_detail' product.pk %}">{{ product.title }}</a></td>
+      <td>{{ product.category.name }}</td>
+      <td>{% include "ui/status_chip.html" with status=product.status label=product.get_status_display %}</td>
+      <td>{% if product.status == "NEEDS_CHANGES" or product.status == "REJECTED" %}{{ product.rejection_reason|truncatechars:90 }}{% else %}—{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="4">{% include "ui/empty_state.html" with title="No products yet" body="Add your first product." %}</td></tr>{% endfor %}</tbody></table></div>
+</div>
+{% endblock %}

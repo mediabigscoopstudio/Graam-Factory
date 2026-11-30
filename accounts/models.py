@@ -5,7 +5,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 from . import seller_states as states
-from .validators import validate_e164_phone, validate_gstin, validate_pan
+from .validators import validate_e164_phone, validate_gstin, validate_pan, validate_pincode
 
 
 class UserManager(BaseUserManager):
@@ -161,6 +161,9 @@ class SellerProfile(models.Model):
     gstin = models.CharField(max_length=15, blank=True, validators=[validate_gstin])
     phone = models.CharField(max_length=16, blank=True, validators=[validate_e164_phone])
     phone_verified_at = models.DateTimeField(null=True, blank=True)
+    maker_story = models.TextField(blank=True, help_text='Who makes the products and how. Shown to the reviewer.')
+    state = models.CharField(max_length=80, blank=True)
+    pincode = models.CharField(max_length=6, blank=True, validators=[validate_pincode])
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

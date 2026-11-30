@@ -39,7 +39,16 @@ from .helpers import (
 
 FUTURE = timezone.localdate() + datetime.timedelta(days=365)
 PAST = timezone.localdate() - datetime.timedelta(days=1)
-PNG = b'\x89PNG\r\n\x1a\n' + b'\x00' * 16
+def _real_png():
+    import io
+
+    from PIL import Image
+    buffer = io.BytesIO()
+    Image.new('RGB', (8, 8), (10, 120, 60)).save(buffer, format='PNG')
+    return buffer.getvalue()
+
+
+PNG = _real_png()
 
 
 class EditingScenario(TestCase):
