@@ -50,6 +50,7 @@ python manage.py changepassword you@example.com
 ```
 
 ## 6. Optional: demo data (DEBUG only)
+Not on this branch: `seed_demo_data` arrives with Stage 3 (`phase2bc-stage-3-fulfilment`). Skip this step here.
 ```
 python manage.py seed_demo_data            # creates labelled DEMO sellers, products and orders
 python manage.py seed_demo_data --reset    # removes only the demo rows
