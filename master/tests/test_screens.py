@@ -325,10 +325,18 @@ class OverviewTests(MasterHostTestCase):
     def test_disabled_sidebar_items_are_not_links(self):
         response = self.master_get('/dashboard/')
         content = response.content.decode()
-        for label in ['Orders', 'Payments', 'Coupons', 'Stories', 'Messages', 'Analytics']:
+        for label in ['Coupons', 'Stories', 'Messages', 'Analytics']:
             with self.subTest(label=label):
                 self.assertIn(f'aria-disabled="true">{label}', content)
                 self.assertNotIn(f'href="#">{label}', content)
+
+    def test_commerce_sidebar_items_are_real_links(self):
+        content = self.master_get('/dashboard/').content.decode()
+        for label, path in [('Orders', '/orders/'), ('Payments', '/payments/'), ('Refunds', '/refunds/'),
+                            ('Returns', '/returns/'), ('Ledger', '/ledger/'), ('Webhooks', '/webhooks/'),
+                            ('Needs attention', '/attention/')]:
+            with self.subTest(label=label):
+                self.assertIn(f'href="{path}"', content)
 
     def test_component_library_renders_for_master(self):
         response = self.master_get('/ui/')
