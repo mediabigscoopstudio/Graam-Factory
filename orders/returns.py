@@ -7,7 +7,7 @@ return is open, the seller's payout is not released (release_due_payouts skips i
 import datetime
 
 from django.core.exceptions import PermissionDenied, ValidationError
-from django.db import transaction
+from django.db import IntegrityError, transaction
 from django.utils import timezone
 
 from accounts.permissions import is_master_user
@@ -15,7 +15,9 @@ from audit.services import log_action
 
 from .models import FeeConfig, OrderItem, ReturnCheck, ReturnRequest, SellerOrder
 
-OPEN_STATUSES = (ReturnRequest.REQUESTED, ReturnRequest.CHECK_IN_PROGRESS)
+# Open means not yet rejected or refunded. APPROVED is open: the refund is still to happen, so the payout waits.
+OPEN_STATUSES = ReturnRequest.OPEN_STATUSES
+DECIDABLE_STATUSES = ReturnRequest.DECIDABLE_STATUSES
 
 
 def _require_staff(actor):
@@ -55,17 +57,23 @@ def open_return_request(seller_order, *, requested_by, reason_code, customer_not
     window = datetime.timedelta(days=FeeConfig.current(now).return_window_days)
     if now > seller_order.delivered_at + window:
         raise ValidationError('The return window for this order has closed.')
-    if seller_order.return_requests.filter(status__in=OPEN_STATUSES).exists():
-        raise ValidationError('A return is already open for this order.')
     checked = _lines(seller_order, lines)
-    with transaction.atomic():
-        return_request = ReturnRequest.objects.create(
-            seller_order=seller_order, requested_by=requested_by, reason_code=reason_code,
-            customer_note=customer_note, status=ReturnRequest.REQUESTED,
-            items=[{'order_item': str(item.pk), 'quantity': quantity} for item, quantity in checked],
-        )
-        log_action(actor=requested_by, action='RETURN_OPENED', target=return_request,
-                   after={'status': return_request.status, 'reason_code': reason_code}, request=request)
+    try:
+        with transaction.atomic():
+            # Lock the seller order so two requests cannot both pass the check. A partial unique constraint
+            # backs this up at the database level.
+            SellerOrder.objects.select_for_update(of=('self',)).get(pk=seller_order.pk)
+            if seller_order.return_requests.filter(status__in=OPEN_STATUSES).exists():
+                raise ValidationError('A return is already open for this order.')
+            return_request = ReturnRequest.objects.create(
+                seller_order=seller_order, requested_by=requested_by, reason_code=reason_code,
+                customer_note=customer_note, status=ReturnRequest.REQUESTED,
+                requested_items=[{'order_item': str(item.pk), 'quantity': quantity} for item, quantity in checked],
+            )
+            log_action(actor=requested_by, action='RETURN_OPENED', target=return_request,
+                       after={'status': return_request.status, 'reason_code': reason_code}, request=request)
+    except IntegrityError:
+        raise ValidationError('A return is already open for this order.')
     return return_request
 
 
@@ -76,7 +84,7 @@ def start_check(return_request, *, actor, note, request=None):
         raise ValidationError('Write what you found.')
     with transaction.atomic():
         rr = ReturnRequest.objects.select_for_update().get(pk=return_request.pk)
-        if rr.status not in OPEN_STATUSES:
+        if rr.status not in DECIDABLE_STATUSES:
             raise ValidationError(f'This return is {rr.status} and cannot be checked.')
         ReturnCheck.objects.create(return_request=rr, checked_by=actor, note=note)
         before = rr.status
@@ -88,8 +96,8 @@ def start_check(return_request, *, actor, note, request=None):
 
 
 def _approved_amount(seller_order, lines):
-    from payments.services import _line_amount  # runtime import: the refund amount is priced by payments
-    return sum(_line_amount(item, quantity) for item, quantity in lines)
+    from payments.services import line_refund_amount  # runtime import: the refund amount is priced by payments
+    return sum(line_refund_amount(item, quantity) for item, quantity in lines)
 
 
 def approve_return(return_request, *, actor, note='', lines=None, request=None):
@@ -99,14 +107,14 @@ def approve_return(return_request, *, actor, note='', lines=None, request=None):
         rr = ReturnRequest.objects.select_for_update().select_related('seller_order').get(pk=return_request.pk)
         if rr.status != ReturnRequest.CHECK_IN_PROGRESS:
             raise ValidationError('Add a check note before approving. Returns are never approved automatically.')
-        requested = {entry['order_item']: entry['quantity'] for entry in rr.items}
+        requested = {entry['order_item']: entry['quantity'] for entry in rr.requested_items}
         chosen = lines if lines is not None else [(pk, qty) for pk, qty in requested.items()]
         checked = _lines(rr.seller_order, chosen)
         for item, quantity in checked:
             if quantity > requested.get(str(item.pk), 0):
                 raise ValidationError('You cannot approve more than the customer asked to return.')
         before = rr.status
-        rr.items = [{'order_item': str(item.pk), 'quantity': quantity} for item, quantity in checked]
+        rr.approved_items = [{'order_item': str(item.pk), 'quantity': quantity} for item, quantity in checked]
         rr.approved_amount_paise = _approved_amount(rr.seller_order, checked)
         rr.status = ReturnRequest.APPROVED
         rr.decision_note = note
@@ -125,7 +133,7 @@ def reject_return(return_request, *, actor, reason, request=None):
         raise ValidationError('Give the customer a reason.')
     with transaction.atomic():
         rr = ReturnRequest.objects.select_for_update().get(pk=return_request.pk)
-        if rr.status not in OPEN_STATUSES:
+        if rr.status not in DECIDABLE_STATUSES:
             raise ValidationError(f'This return is {rr.status} and cannot be rejected.')
         before = rr.status
         rr.status = ReturnRequest.REJECTED
@@ -149,7 +157,7 @@ def complete_refund(return_request, *, actor, gateway, confirm_amount_paise=None
     # A retry (for example after the amount was not retyped) reuses the refund already made for this return.
     refund = rr.refunds.filter(status__in=[Refund.PENDING_APPROVAL, Refund.PROCESSING]).order_by('-created_at').first()
     if refund is None:
-        lines = _lines(rr.seller_order, [(entry['order_item'], entry['quantity']) for entry in rr.items])
+        lines = _lines(rr.seller_order, [(entry['order_item'], entry['quantity']) for entry in rr.approved_items])
         refund = request_refund(rr.seller_order.order, lines=lines, reason_code=rr.reason_code,
                                 note=f'Return {rr.pk}. {rr.decision_note}'.strip(), requested_by=actor)
         refund.return_request = rr
@@ -158,6 +166,10 @@ def complete_refund(return_request, *, actor, gateway, confirm_amount_paise=None
         refund = resume_refund(refund, gateway=gateway, actor=actor)
     else:
         refund = approve_refund(refund, approved_by=actor, gateway=gateway, confirm_amount_paise=confirm_amount_paise)
+    if refund.status != Refund.PROCESSED:
+        # Razorpay calls or the ledger step are still outstanding. The return stays APPROVED, so a retry of
+        # complete_refund finds this refund and resumes it.
+        return ReturnRequest.objects.get(pk=rr.pk)
     with transaction.atomic():
         rr = ReturnRequest.objects.select_for_update().get(pk=rr.pk)
         rr.status = ReturnRequest.REFUNDED

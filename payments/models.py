@@ -128,6 +128,8 @@ class Refund(models.Model):
     reason_code = models.CharField(max_length=30)
     note = models.TextField(blank=True)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=PENDING_APPROVAL, db_index=True)
+    idempotency_key = models.CharField(max_length=80, unique=True, null=True, blank=True,
+                                       help_text='Set by rules that refund on their own (a cancellation), so a retry reuses the refund.')
     razorpay_refund_id = models.CharField(max_length=64, unique=True, null=True, blank=True)
     rzp_status = models.CharField(max_length=40, blank=True)
     reverse_transfer_paise = models.PositiveBigIntegerField(default=0)

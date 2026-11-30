@@ -236,7 +236,7 @@ def _line_remaining(item):
     return payable, commission, discount, payable + commission - discount
 
 
-def _line_amount(item, quantity):
+def line_refund_amount(item, quantity):
     """Money for `quantity` units of a line. The last units of a line take all of its remaining cash."""
     remaining_quantity = item.quantity - item.refunded_quantity
     if quantity < 1 or quantity > remaining_quantity:
@@ -247,14 +247,18 @@ def _line_amount(item, quantity):
     return cash * quantity // remaining_quantity
 
 
-def request_refund(order, *, lines, reason_code, note, requested_by, system=False):
+def request_refund(order, *, lines, reason_code, note, requested_by):
     """Create a PENDING_APPROVAL refund from explicit lines: [(order_item, quantity), ...]. Master only.
 
-    `system=True` is for our own cancellation rules only (see execute_system_refund). It skips the
-    master check because no person is deciding: the order is being cancelled by a rule.
+    There is no way to skip the master check through this function. Refunds caused by a cancellation rule go
+    through execute_system_refund, which is the only caller of the private unchecked version.
     """
-    if not system:
-        _require_master(requested_by)
+    _require_master(requested_by)
+    return _create_refund(order, lines=lines, reason_code=reason_code, note=note, requested_by=requested_by)
+
+
+def _create_refund(order, *, lines, reason_code, note, requested_by, idempotency_key=None):
+    """Create the refund. No authorisation here: callers (request_refund, execute_system_refund) decide that."""
     if reason_code not in dict(ReturnRequest.REASON_CODES):
         raise ValidationError('Choose a reason for the refund.')
     if not lines:
@@ -271,7 +275,7 @@ def request_refund(order, *, lines, reason_code, note, requested_by, system=Fals
         if item.pk in seen:
             raise ValidationError('Each item can appear once per refund.')
         seen.add(item.pk)
-        priced.append((item, int(quantity), _line_amount(item, int(quantity))))
+        priced.append((item, int(quantity), line_refund_amount(item, int(quantity))))
     amount = sum(p[2] for p in priced)
     if amount <= 0:
         raise ValidationError('The refund amount must be more than zero.')
@@ -281,7 +285,7 @@ def request_refund(order, *, lines, reason_code, note, requested_by, system=Fals
 
     refund = Refund.objects.create(
         order=order, payment=payment, amount_paise=amount, reason_code=reason_code, note=note,
-        status=Refund.PENDING_APPROVAL, initiated_by=requested_by,
+        status=Refund.PENDING_APPROVAL, initiated_by=requested_by, idempotency_key=idempotency_key,
     )
     for item, quantity, line_amount in priced:
         RefundLine.objects.create(refund=refund, order_item=item, quantity=quantity, amount_paise=line_amount)
@@ -306,18 +310,20 @@ def _ensure_one_processing(order, refund):
         raise ValidationError('Another refund on this order is still being processed. Wait for it to finish.')
 
 
-def approve_refund(refund, *, approved_by, gateway, confirm_amount_paise=None, system=False):
-    """Approve and execute a refund. Master only. Above the threshold the amount must be typed again.
+def approve_refund(refund, *, approved_by, gateway, confirm_amount_paise=None):
+    """Approve and execute a refund. Master only. Above the threshold the amount must be typed again."""
+    _require_master(approved_by)
+    return _approve(refund, approved_by=approved_by, gateway=gateway, confirm_amount_paise=confirm_amount_paise,
+                    enforce_threshold=True)
 
-    `system=True` (cancellations only) skips both: the refund follows from a cancellation rule.
-    """
-    if not system:
-        _require_master(approved_by)
+
+def _approve(refund, *, approved_by, gateway, confirm_amount_paise=None, enforce_threshold=True):
+    """Approve and execute. No authorisation here: approve_refund and execute_system_refund decide that."""
     refund = Refund.objects.select_related('order', 'payment').get(pk=refund.pk)
     if refund.status != Refund.PENDING_APPROVAL:
         raise ValidationError(f'This refund is {refund.status} and cannot be approved.')
     config = FeeConfig.current(timezone.now())
-    if (not system and refund.amount_paise >= config.refund_confirm_threshold_paise
+    if (enforce_threshold and refund.amount_paise >= config.refund_confirm_threshold_paise
             and confirm_amount_paise != refund.amount_paise):
         raise ValidationError('Type the refund amount again to confirm it.')
     if not refund.unallocated and not refund.lines.exists():
@@ -339,7 +345,7 @@ def approve_refund(refund, *, approved_by, gateway, confirm_amount_paise=None, s
             total = 0
             for line in refund.lines.select_related('order_item__seller_order'):
                 item = line.order_item
-                amount = _line_amount(item, line.quantity)
+                amount = line_refund_amount(item, line.quantity)
                 total += amount
                 payable, commission, discount, _cash = _line_remaining(item)
                 parts = apportion_refund(amount, payable_remaining=payable, commission_remaining=commission,
@@ -482,11 +488,15 @@ def _record(refund_id, progress):
 def execute_system_refund(order, *, lines, reason_code, key, note, gateway, initiated_by=None):
     """Refund the given lines because a rule cancelled them (no person approves it). Safe to call again.
 
-    `key` identifies the cancellation (for example `cancel:<seller_order_id>`). A refund already made for
-    the same key is reused: finished ones are returned, a PROCESSING one is resumed.
+    `key` identifies the cancellation (for example `cancel:<seller_order_id>`). It is stored as the refund's
+    unique idempotency_key, so a retry finds the refund it already made: a finished one is returned, a
+    PROCESSING one is resumed, a pending one is approved.
+
+    This is the only code path that skips the master check and the retype threshold. It is not exposed to any
+    master view; a test checks that nothing outside the cancellation rule can reach it.
     """
-    marker = f'system:{key}'
-    existing = Refund.objects.filter(order=order, note__startswith=marker).order_by('-created_at').first()
+    idempotency_key = f'system:{key}'
+    existing = Refund.objects.filter(idempotency_key=idempotency_key).first()
     if existing is not None and existing.status == Refund.PROCESSED:
         return existing
     if existing is not None and existing.status == Refund.PROCESSING:
@@ -494,6 +504,8 @@ def execute_system_refund(order, *, lines, reason_code, key, note, gateway, init
     if existing is not None and existing.status == Refund.PENDING_APPROVAL:
         refund = existing
     else:
-        refund = request_refund(order, lines=lines, reason_code=reason_code, note=f'{marker} {note}'.strip(),
-                                requested_by=initiated_by, system=True)
-    return approve_refund(refund, approved_by=initiated_by, gateway=gateway, system=True)
+        if existing is not None:  # FAILED: a new attempt needs a fresh key, and the failed one keeps its own
+            Refund.objects.filter(pk=existing.pk).update(idempotency_key=f'{idempotency_key}:failed:{existing.pk}')
+        refund = _create_refund(order, lines=lines, reason_code=reason_code, note=note,
+                                requested_by=initiated_by, idempotency_key=idempotency_key)
+    return _approve(refund, approved_by=initiated_by, gateway=gateway, enforce_threshold=False)

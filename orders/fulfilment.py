@@ -4,9 +4,14 @@ Who may act: the owning seller, or a master user as an override. An override nee
 marked as an override in the audit row. No one else can change a seller order. A customer may cancel their own
 order before dispatch; a rule (system) may cancel an order the seller never accepted.
 
-Cancelling refunds the customer in full for that seller's part through the payments refund services, reverses
-the seller's transfer, and puts the units back in stock. orders does not import payments at module level; the
-refund call is imported when it is needed.
+Cancelling is three steps, so no lock is held during the refund and nothing else can move the order meanwhile:
+  1. claim: a short transaction sets cancel_in_progress. Accept, pack, dispatch and deliver refuse the order.
+  2. refund the customer for this seller's part through the payments refund services, reversing the transfer.
+  3. finalise: under lock, re-check the status, put the units back on the shelf (once, tracked per item), and
+     mark the order cancelled.
+A crash between steps leaves the claim set. Calling cancel again continues from where it stopped.
+
+orders does not import payments at module level; the refund call is imported when it is needed.
 """
 import datetime
 
@@ -54,10 +59,14 @@ def _audit(action, seller_order, *, actor, role, before, note='', request=None, 
                note=note, request=request)
 
 
-def _step(seller_order, to_status, *, from_status, actor, override_reason, action, set_fields, request=None):
+def _step(seller_order, to_status, *, from_status, actor, override_reason, action, set_fields,
+          after=None, request=None):
+    """Move a seller order one step. `after(locked)` runs in the same transaction as the status change."""
     role = _role(seller_order, actor, override_reason=override_reason)
     with transaction.atomic():
         locked = _locked(seller_order)
+        if locked.cancel_in_progress:
+            raise ValidationError('This order is being cancelled, so it cannot move forward.')
         if locked.order.status != Order.PAID:
             raise ValidationError(f'The order is {locked.order.status}, so this seller order cannot move.')
         if locked.status != from_status:
@@ -67,6 +76,8 @@ def _step(seller_order, to_status, *, from_status, actor, override_reason, actio
         for field, value in set_fields(locked).items():
             setattr(locked, field, value)
         locked.save()
+        if after is not None:
+            after(locked)
         _audit(action, locked, actor=actor, role=role, before=before, note=override_reason, request=request)
         return locked
 
@@ -93,69 +104,87 @@ def pack_order(seller_order, *, actor, override_reason='', now=None, request=Non
 
 def dispatch_order(seller_order, *, actor, carrier_name, tracking_number, tracking_url='',
                    override_reason='', now=None, request=None):
-    """PACKED to DISPATCHED. Creates the shipment from the tracking details entered by hand."""
+    """PACKED to DISPATCHED. The shipment is created in the same transaction as the status change."""
     now = now or timezone.now()
     if not (carrier_name or '').strip() or not (tracking_number or '').strip():
         raise ValidationError('Enter the courier name and the tracking number.')
-    result = _step(seller_order, SellerOrder.DISPATCHED, from_status=SellerOrder.PACKED, actor=actor,
-                   override_reason=override_reason, action='SELLER_ORDER_DISPATCHED',
-                   set_fields=lambda so: {'dispatched_at': now}, request=request)
-    Shipment.objects.create(
-        seller_order=result, carrier_name=carrier_name.strip(), tracking_number=tracking_number.strip(),
-        tracking_url=tracking_url, status=Shipment.IN_TRANSIT, shipped_at=now, entered_by=actor,
-    )
-    return result
+
+    def create_shipment(locked):
+        Shipment.objects.create(
+            seller_order=locked, carrier_name=carrier_name.strip(), tracking_number=tracking_number.strip(),
+            tracking_url=tracking_url, status=Shipment.IN_TRANSIT, shipped_at=now, entered_by=actor,
+        )
+
+    return _step(seller_order, SellerOrder.DISPATCHED, from_status=SellerOrder.PACKED, actor=actor,
+                 override_reason=override_reason, action='SELLER_ORDER_DISPATCHED',
+                 set_fields=lambda so: {'dispatched_at': now}, after=create_shipment, request=request)
 
 
 def mark_delivered(seller_order, *, actor, override_reason='', now=None, request=None):
-    """DISPATCHED to DELIVERED. Starts the payout hold: the transfer can be released `payout_hold_days` later."""
+    """DISPATCHED to DELIVERED. Starts the payout hold in the same transaction as the status change."""
     now = now or timezone.now()
-    result = _step(seller_order, SellerOrder.DELIVERED, from_status=SellerOrder.DISPATCHED, actor=actor,
-                   override_reason=override_reason, action='SELLER_ORDER_DELIVERED',
-                   set_fields=lambda so: {'delivered_at': now}, request=request)
-    config = FeeConfig.current(now)
-    release_after = now + datetime.timedelta(days=config.payout_hold_days)
-    from payments.models import Transfer  # runtime import: orders does not depend on payments at load time
-    Transfer.objects.filter(seller_order=result).update(release_after=release_after)
-    result.shipments.exclude(status=Shipment.DELIVERED).update(status=Shipment.DELIVERED, delivered_at=now)
-    return result
+    release_after = now + datetime.timedelta(days=FeeConfig.current(now).payout_hold_days)
+
+    def start_hold(locked):
+        from payments.models import Transfer  # runtime import: orders does not depend on payments at load time
+        Transfer.objects.filter(seller_order=locked).update(release_after=release_after)
+        locked.shipments.exclude(status=Shipment.DELIVERED).update(status=Shipment.DELIVERED, delivered_at=now)
+
+    return _step(seller_order, SellerOrder.DELIVERED, from_status=SellerOrder.DISPATCHED, actor=actor,
+                 override_reason=override_reason, action='SELLER_ORDER_DELIVERED',
+                 set_fields=lambda so: {'delivered_at': now}, after=start_hold, request=request)
 
 
 def cancel_seller_order(seller_order, *, actor, reason, gateway, override_reason='', system=False,
                         now=None, request=None):
     """Cancel before dispatch: refund the customer for this seller's part, reverse the transfer, restock.
 
-    The refund runs first. If it cannot finish, the order stays as it was and the call can be repeated.
+    Claim, refund, finalise. See the module note. Safe to call again after a failure or a crash.
     """
     now = now or timezone.now()
     if not (reason or '').strip():
         raise ValidationError('Give a reason for the cancellation.')
     role = _role(seller_order, actor, override_reason=override_reason or reason, allow_customer=True, system=system)
-    current = SellerOrder.objects.select_related('order').get(pk=seller_order.pk)
-    if current.status == SellerOrder.CANCELLED:
-        return current
-    if current.status not in CANCELLABLE:
-        raise ValidationError(f'A {current.status.lower()} order cannot be cancelled. Use a return instead.')
 
-    lines = [(item, item.quantity - item.refunded_quantity) for item in current.items.select_related('seller_order')
+    # 1. Claim. Short transaction; from here accept, pack, dispatch and deliver refuse this order.
+    with transaction.atomic():
+        claimed = _locked(seller_order)
+        if claimed.status == SellerOrder.CANCELLED:
+            return claimed
+        if claimed.status not in CANCELLABLE:
+            raise ValidationError(f'A {claimed.status.lower()} order cannot be cancelled. Use a return instead.')
+        if not claimed.cancel_in_progress:
+            claimed.cancel_in_progress = True
+            claimed.save(update_fields=['cancel_in_progress'])
+
+    # 2. Refund. No lock held. Idempotent: a retry finds the refund it already made.
+    lines = [(item, item.quantity - item.refunded_quantity) for item in claimed.items.select_related('seller_order')
              if item.quantity - item.refunded_quantity > 0]
     if lines:
         from payments.services import execute_system_refund  # runtime import
-        execute_system_refund(current.order, lines=lines, reason_code='OTHER', key=f'cancel:{current.pk}',
+        execute_system_refund(claimed.order, lines=lines, reason_code='OTHER', key=f'cancel:{claimed.pk}',
                               note=reason, gateway=gateway)
 
+    # 3. Finalise. Re-check under lock, restock once per item, mark cancelled.
     with transaction.atomic():
         locked = _locked(seller_order)
         if locked.status == SellerOrder.CANCELLED:
             return locked
+        if locked.status not in CANCELLABLE or not locked.cancel_in_progress:
+            raise ValidationError('This order changed while it was being cancelled. Check it and try again.')
         before = locked.status
+        for item in locked.items.select_for_update(of=('self',)).select_related('variant'):
+            to_restock = item.quantity - item.restocked_quantity
+            if to_restock > 0:
+                stock.restock(item.variant, locked.ship_from, to_restock)
+                item.restocked_quantity += to_restock
+                item.save(update_fields=['restocked_quantity'])
         locked.status = SellerOrder.CANCELLED
+        locked.cancel_in_progress = False
         locked.cancelled_at = now
         locked.cancel_reason = reason
-        locked.cancelled_by = {'SELLER': 'SELLER', 'CUSTOMER': 'CUSTOMER', 'MASTER': 'MASTER', 'SYSTEM': 'SYSTEM'}[role]
+        locked.cancelled_by = role if role in ('SELLER', 'CUSTOMER', 'MASTER', 'SYSTEM') else 'SYSTEM'
         locked.save()
-        for item, quantity in lines:
-            stock.restock(item.variant, locked.ship_from, quantity)
         order = Order.objects.select_for_update().get(pk=locked.order_id)
         if not order.seller_orders.exclude(status=SellerOrder.CANCELLED).exists():
             order.status = Order.CANCELLED

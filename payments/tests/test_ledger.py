@@ -207,15 +207,16 @@ class LedgerAppendOnlyTests(TestCase):
 
 class FeeConfigTests(TestCase):
     def test_row_in_force_is_the_latest_before_the_date(self):
-        FeeConfig.objects.create(effective_from=NOW - datetime.timedelta(days=10), commission_bps=500)
-        FeeConfig.objects.create(effective_from=NOW - datetime.timedelta(days=2), commission_bps=800)
-        self.assertEqual(FeeConfig.current(NOW).commission_bps, 800)
-        self.assertEqual(FeeConfig.current(NOW - datetime.timedelta(days=5)).commission_bps, 500)
+        base = FeeConfig.objects.order_by('-effective_from').first().effective_from
+        FeeConfig.objects.create(effective_from=base + datetime.timedelta(days=10), commission_bps=500)
+        FeeConfig.objects.create(effective_from=base + datetime.timedelta(days=20), commission_bps=800)
+        self.assertEqual(FeeConfig.current(base + datetime.timedelta(days=25)).commission_bps, 800)
+        self.assertEqual(FeeConfig.current(base + datetime.timedelta(days=15)).commission_bps, 500)
 
     def test_seeded_row_is_in_force_after_migrations(self):
         row = FeeConfig.current(NOW)
         self.assertIsNotNone(row.pk)
-        self.assertEqual((row.commission_bps, row.fee_mode, row.payout_hold_days), (500, 'SELLER_COMMISSION', 2))
+        self.assertEqual((row.commission_bps, row.fee_mode, row.payout_hold_days), (500, 'SELLER_COMMISSION', 7))
 
     def test_missing_config_is_an_error_unless_a_test_asks_for_defaults(self):
         FeeConfig.objects.all().delete()

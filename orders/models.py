@@ -190,6 +190,9 @@ class SellerOrder(models.Model):
     cancelled_at = models.DateTimeField(null=True, blank=True)
     cancel_reason = models.TextField(blank=True)
     cancelled_by = models.CharField(max_length=10, choices=CANCELLED_BY_CHOICES, blank=True)
+    cancel_in_progress = models.BooleanField(
+        default=False,
+        help_text='Set when a cancellation starts. Accept, pack, dispatch and deliver refuse the order until it finishes.')
 
     class Meta:
         ordering = ['order', 'seller_id']
@@ -239,6 +242,7 @@ class OrderItem(models.Model):
     reversed_discount_paise = models.PositiveBigIntegerField(default=0)
     refunded_paise = models.PositiveBigIntegerField(default=0)
     refunded_quantity = models.PositiveIntegerField(default=0)
+    restocked_quantity = models.PositiveIntegerField(default=0, help_text='Units put back on the shelf by a cancellation.')
 
     class Meta:
         ordering = ['pk']
@@ -254,7 +258,8 @@ class OrderItem(models.Model):
                 & Q(reversed_commission_paise__lte=F('commission_paise'))
                 & Q(reversed_discount_paise__lte=F('platform_discount_paise'))
                 & Q(refunded_paise__lte=F('line_total_paise'))
-                & Q(refunded_quantity__lte=F('quantity')),
+                & Q(refunded_quantity__lte=F('quantity'))
+                & Q(restocked_quantity__lte=F('quantity')),
                 name='order_item_reversals_within_shares',
             ),
         ]
@@ -320,7 +325,8 @@ class ReturnRequest(models.Model):
     requested_by = models.ForeignKey(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='+')
     reason_code = models.CharField(max_length=30, choices=REASON_CODES)
     customer_note = models.TextField(blank=True)
-    items = models.JSONField(default=list)
+    requested_items = models.JSONField(default=list, help_text='What the customer asked to return.')
+    approved_items = models.JSONField(default=list, help_text='What staff approved. Empty until a decision.')
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default=REQUESTED, db_index=True)
     decision_note = models.TextField(blank=True)
     decided_by = models.ForeignKey(settings.AUTH_USER_MODEL, null=True, blank=True,
@@ -328,6 +334,20 @@ class ReturnRequest(models.Model):
     decided_at = models.DateTimeField(null=True, blank=True)
     approved_amount_paise = models.PositiveBigIntegerField(null=True, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
+
+    # A return is open until it is rejected or refunded. APPROVED counts: the refund is still to happen.
+    OPEN_STATUSES = (REQUESTED, CHECK_IN_PROGRESS, APPROVED)
+    # Staff can still check, approve or reject a return in these statuses.
+    DECIDABLE_STATUSES = (REQUESTED, CHECK_IN_PROGRESS)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=['seller_order'],
+                condition=Q(status__in=['REQUESTED', 'CHECK_IN_PROGRESS', 'APPROVED']),
+                name='one_open_return_per_seller_order',
+            ),
+        ]
 
     def __str__(self):
         return f'Return {self.pk} for {self.seller_order}'

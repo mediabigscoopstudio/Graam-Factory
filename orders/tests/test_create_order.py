@@ -96,7 +96,7 @@ class HappyPathTests(CreateOrderBase):
         self.assertEqual(order.total_paise, 350000 - 100)
 
     def test_fee_config_snapshot_is_stored(self):
-        FeeConfig.objects.create(effective_from=NOW - datetime.timedelta(days=1), fee_mode='BUYER_FEE',
+        FeeConfig.objects.create(effective_from=NOW - datetime.timedelta(seconds=1), fee_mode='BUYER_FEE',
                                  commission_bps=500)
         order = self._order([{'variant': self.makhana, 'quantity': 1}])
         self.assertEqual(order.fee_mode, 'BUYER_FEE')

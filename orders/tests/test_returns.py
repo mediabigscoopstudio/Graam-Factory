@@ -39,7 +39,7 @@ class OpenReturnTests(ReturnBase):
     def test_customer_opens_a_return_inside_the_window(self):
         rr = self._open(now=NOW + datetime.timedelta(days=6))
         self.assertEqual(rr.status, ReturnRequest.REQUESTED)
-        self.assertEqual(rr.items, [{'order_item': str(self.line_b.pk), 'quantity': 1}])
+        self.assertEqual(rr.requested_items, [{'order_item': str(self.line_b.pk), 'quantity': 1}])
 
     def test_window_closes_after_seven_days(self):
         with self.assertRaises(ValidationError):

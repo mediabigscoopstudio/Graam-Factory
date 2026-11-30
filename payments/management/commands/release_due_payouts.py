@@ -3,7 +3,7 @@ from django.utils import timezone
 
 from orders.models import ReturnRequest, SellerOrder
 
-from payments.models import Transfer
+from payments.models import Refund, RefundLine, Transfer
 from payments.services import release_transfer
 
 
@@ -12,14 +12,17 @@ class Command(BaseCommand):
 
     def handle(self, *args, **options):
         now = timezone.now()
-        open_returns = ReturnRequest.objects.filter(
-            status__in=[ReturnRequest.REQUESTED, ReturnRequest.CHECK_IN_PROGRESS]
-        ).values('seller_order_id')
-        due = Transfer.objects.filter(
-            status=Transfer.ON_HOLD,
-            seller_order__status=SellerOrder.DELIVERED,
-            release_after__lte=now,
-        ).exclude(seller_order_id__in=open_returns).select_related('seller_order')
+        # Open means requested, being checked, or approved but not yet refunded. A refund still in flight with
+        # lines on this seller's order also holds the payout. Another seller's refund does not.
+        open_returns = ReturnRequest.objects.filter(status__in=ReturnRequest.OPEN_STATUSES).values('seller_order_id')
+        refunding = RefundLine.objects.filter(
+            refund__status__in=[Refund.PENDING_APPROVAL, Refund.PROCESSING]
+        ).values('order_item__seller_order_id')
+        due = (Transfer.objects.filter(status=Transfer.ON_HOLD, seller_order__status=SellerOrder.DELIVERED,
+                                       release_after__lte=now)
+               .exclude(seller_order_id__in=open_returns)
+               .exclude(seller_order_id__in=refunding)
+               .select_related('seller_order'))
         released = 0
         for transfer in due:
             try:

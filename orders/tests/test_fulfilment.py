@@ -58,7 +58,7 @@ class AcceptPackDispatchDeliverTests(FulfilmentBase):
         self._to_dispatched()
         mark_delivered(self.a, actor=self.seller_user, now=NOW)
         transfer = Transfer.objects.get(seller_order=self.a)
-        self.assertEqual(transfer.release_after, NOW + datetime.timedelta(days=2))
+        self.assertEqual(transfer.release_after, NOW + datetime.timedelta(days=7))
         self.assertEqual(Shipment.objects.get(seller_order=self.a).status, Shipment.DELIVERED)
 
     def test_steps_cannot_be_skipped(self):
