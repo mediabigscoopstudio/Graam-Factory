@@ -229,6 +229,8 @@ def _assert_ready_to_submit(product):
     bad_claims = missing_claim_documents(product.seller, product.claims)
     if bad_claims:
         problems.append(f'Claims without a valid supporting document: {", ".join(bad_claims)}.')
+    if is_regulated(product) and not (product.regulatory_details or '').strip():
+        problems.append('Add the licence or label details. This product is in a regulated category or makes claims.')
     if not product.variants.exists():
         problems.append('Add at least one variant.')
     images = product.images.all()
@@ -261,34 +263,6 @@ def submit_product(product, *, actor, request=None):
     )
 
 
-MODERATION_DECISIONS = {
-    c.PRODUCT_APPROVED: False,
-    c.PRODUCT_NEEDS_CHANGES: True,
-    c.PRODUCT_REJECTED: True,
-}
-
-
-def moderate_product(product, *, actor, decision, reason='', request=None):
-    if decision not in MODERATION_DECISIONS:
-        raise ValidationError(f'Unknown moderation decision: {decision}.')
-    reason_required = MODERATION_DECISIONS[decision]
-    if reason_required and not reason.strip():
-        raise ValidationError('A reason is required for this decision.')
-
-    return _change_product_status(
-        product,
-        decision,
-        actor=actor,
-        note=reason,
-        request=request,
-        extra={
-            'moderated_by': actor,
-            'moderated_at': timezone.now(),
-            'rejection_reason': reason if reason_required else '',
-        },
-    )
-
-
 def _assert_publishable(product):
     SellerCategory, _SellerDocument = _seller_models()
     if product.seller.approval_status != SellerProfile.APPROVAL_APPROVED:
@@ -298,6 +272,8 @@ def _assert_publishable(product):
     ).first()
     if seller_category is None or seller_category.status != 'APPROVED':
         raise ValidationError('The seller is not approved for this category.')
+    if not category_is_visible(product.category):
+        raise ValidationError('This category is hidden, so the product cannot be made visible.')
 
 
 def publish_product(product, *, actor, request=None):
@@ -787,6 +763,9 @@ def review_product(product, *, actor, decision, checklist, reason='', reason_cod
         product = Product.objects.select_for_update().select_related('seller', 'category').get(pk=product.pk)
         required = required_checklist_keys(product)
         if decision == 'approve':
+            if is_regulated(product) and not (product.regulatory_details or '').strip():
+                raise ValidationError('This product is regulated but has no licence or label details. '
+                                      'Send it back so the seller can add them.')
             unticked = [CHECKLIST_LABELS[key] for key in required if not ticked[key]]
             if unticked:
                 raise ValidationError('Tick every required check before approving: ' + '; '.join(unticked) + '.')

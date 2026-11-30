@@ -18,7 +18,6 @@ from catalogue.services import (
     create_product,
     missing_claim_documents,
     missing_documents,
-    moderate_product,
     pause_products_for,
     publish_product,
     submit_product,
@@ -224,6 +223,7 @@ class SubmitProductTests(CatalogueScenario):
         organic = make_document_type('ORGANIC_CERT', has_expiry=True)
         make_seller_document(self.profile, organic, expires_on=FUTURE)
         product = self._draft_product(claims=['ORGANIC'])
+        Product.objects.filter(pk=product.pk).update(regulatory_details='Organic certificate on file.')  # a claim is regulated
         self.assertEqual(submit_product(product, actor=self.owner).status, c.PRODUCT_SUBMITTED)
 
     def test_refused_for_non_owner(self):
@@ -239,49 +239,6 @@ class SubmitProductTests(CatalogueScenario):
     def test_resubmit_after_needs_changes(self):
         product = self._draft_product(status=c.PRODUCT_NEEDS_CHANGES)
         self.assertEqual(submit_product(product, actor=self.owner).status, c.PRODUCT_SUBMITTED)
-
-
-class ModerationTests(CatalogueScenario):
-    def setUp(self):
-        super().setUp()
-        self.submitted = self._draft_product(status=c.PRODUCT_SUBMITTED)
-
-    def test_admin_can_approve(self):
-        moderated = moderate_product(self.submitted, actor=self.admin, decision=c.PRODUCT_APPROVED)
-        self.assertEqual(moderated.status, c.PRODUCT_APPROVED)
-        self.assertEqual(moderated.moderated_by, self.admin)
-        self.assertIsNotNone(moderated.moderated_at)
-
-    def test_super_admin_can_approve(self):
-        super_admin = make_staff('super@example.com', SUPER_ADMIN)
-        moderated = moderate_product(self.submitted, actor=super_admin, decision=c.PRODUCT_APPROVED)
-        self.assertEqual(moderated.status, c.PRODUCT_APPROVED)
-
-    def test_seller_cannot_moderate(self):
-        with self.assertRaises(PermissionDenied):
-            moderate_product(self.submitted, actor=self.owner, decision=c.PRODUCT_APPROVED)
-
-    def test_support_agent_cannot_moderate(self):
-        with self.assertRaises(PermissionDenied):
-            moderate_product(self.submitted, actor=self.support, decision=c.PRODUCT_APPROVED)
-
-    def test_needs_changes_requires_reason(self):
-        with self.assertRaises(ValidationError):
-            moderate_product(self.submitted, actor=self.admin, decision=c.PRODUCT_NEEDS_CHANGES, reason='  ')
-
-    def test_rejected_requires_reason_and_stores_it(self):
-        with self.assertRaises(ValidationError):
-            moderate_product(self.submitted, actor=self.admin, decision=c.PRODUCT_REJECTED)
-        rejected = moderate_product(
-            self.submitted, actor=self.admin, decision=c.PRODUCT_REJECTED, reason='Label unclear'
-        )
-        self.assertEqual(rejected.status, c.PRODUCT_REJECTED)
-        self.assertEqual(rejected.rejection_reason, 'Label unclear')
-
-    def test_cannot_moderate_a_draft(self):
-        draft = self._draft_product(title='Draft Only')
-        with self.assertRaises(InvalidProductTransition):
-            moderate_product(draft, actor=self.admin, decision=c.PRODUCT_APPROVED)
 
 
 class PublishTests(CatalogueScenario):

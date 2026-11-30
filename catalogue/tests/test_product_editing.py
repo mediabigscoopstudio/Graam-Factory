@@ -6,6 +6,7 @@ from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import TestCase, override_settings
 from django.utils import timezone
 
+from accounts.models import StaffProfile, User
 from accounts.permissions import ADMIN
 from accounts.tests.helpers import make_staff
 from audit.models import AuditLog
@@ -15,7 +16,8 @@ from catalogue.services import (
     InvalidProductTransition,
     activate_product,
     add_product_image,
-    moderate_product,
+    CHECKLIST,
+    review_product,
     publish_product,
     save_variant,
     set_primary_image,
@@ -187,7 +189,10 @@ class ActivateStopTests(EditingScenario):
         product = self._product(status=c.PRODUCT_PAUSED)
         product = update_product(product, actor=self.owner, description='fixed label')
         self.assertEqual(product.status, c.PRODUCT_SUBMITTED)
-        product = moderate_product(product, actor=self.admin, decision=c.PRODUCT_APPROVED)
+        master = User.objects.create_superuser(email='edit-master@example.com', password='pw12345!')
+        StaffProfile.objects.create(user=master, role=StaffProfile.SUPER_ADMIN)
+        product = review_product(product, actor=master, decision='approve',
+                                 checklist={key: True for key, _label in CHECKLIST})
         self.assertEqual(product.status, c.PRODUCT_APPROVED)
         # Admin cannot make it visible; the seller publishes an approved product.
         with self.assertRaises(PermissionDenied):

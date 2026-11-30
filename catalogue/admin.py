@@ -21,18 +21,43 @@ class DocumentTypeAdmin(admin.ModelAdmin):
 
 
 class CategoryDocumentRequirementInline(admin.TabularInline):
+    """Read-only. Document requirements are changed in the seed or a migration, not by hand."""
+
     model = CategoryDocumentRequirement
     extra = 0
+    can_delete = False
     fields = ['document_type', 'is_mandatory', 'applies_when', 'needs_verification', 'notes', 'sort_order']
+
+    def get_readonly_fields(self, request, obj=None):
+        return self.fields
+
+    def has_add_permission(self, request, obj=None):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
 
 
 @admin.register(Category)
 class CategoryAdmin(admin.ModelAdmin):
+    """Read-only. Categories are managed on the master dashboard, where the rules and the audit log apply."""
+
     list_display = ['name', 'parent', 'risk_tier', 'requires_site_visit', 'is_active', 'sort_order']
     list_filter = ['risk_tier', 'is_active']
     search_fields = ['name', 'slug']
-    prepopulated_fields = {'slug': ('name',)}
     inlines = [CategoryDocumentRequirementInline]
+
+    def get_readonly_fields(self, request, obj=None):
+        return [f.name for f in self.model._meta.fields if f.name != 'id']
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_change_permission(self, request, obj=None):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
 
 
 class ProductVariantInline(admin.TabularInline):
@@ -80,6 +105,12 @@ class ProductAdmin(admin.ModelAdmin):
     list_filter = ['status', 'category']
     search_fields = ['title', 'seller__user__email']
     readonly_fields = [f.name for f in Product._meta.fields]
+
+    def has_add_permission(self, request):
+        return False
+
+    def has_delete_permission(self, request, obj=None):
+        return False
     inlines = [ProductVariantInline, ProductImageInline]
     actions = ['activate_products', 'stop_products']
 
