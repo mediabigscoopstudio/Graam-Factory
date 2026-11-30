@@ -1,13 +1,14 @@
 # Run Graam Factory locally
 
-Branch: `phase2bc-stage-2-razorpay` (stacked on Phase 1, Phase 2A, Phase 2B/2C Stage 1).
+Branch: `phase2bc-stage-3-fulfilment` (stacked on Phase 1, Phase 2A, and Phase 2B/2C Stages 1 and 2).
+On `phase2bc-stage-2-razorpay` every step works except step 6, because `seed_demo_data` arrives with Stage 3.
 Python 3.14, PostgreSQL, Django 6.1.
 
 ## 1. Get the branch
 ```
 cd /Volumes/Juggernut_Assist/Projects/Graamfactory/graam_factory
 git fetch origin
-git checkout phase2bc-stage-2-razorpay
+git checkout phase2bc-stage-3-fulfilment
 ```
 
 ## 2. Install
@@ -54,7 +55,15 @@ python manage.py changepassword you@example.com
 python manage.py seed_demo_data            # creates labelled DEMO sellers, products and orders
 python manage.py seed_demo_data --reset    # removes only the demo rows
 ```
-Everything it makes is labelled DEMO. It makes no Razorpay calls.
+It refuses to run unless `DJANGO_DEBUG=True`. Run twice, the second run changes nothing.
+What it creates, all labelled DEMO and all through the real services with a fake gateway (no Razorpay calls):
+- 6 sellers: draft, under review, needs information, approved, rejected, suspended, with documents.
+- Products in every status (draft, submitted, needs changes, approved, rejected, live, paused, archived).
+- 12 orders: pending payment, paid, accepted, packed, dispatched, delivered and cancelled, including one
+  partial refund, one full refund, one open return request, and one multi-seller order.
+Demo logins have no password, so they cannot be used to sign in. Look at the demo data from the master
+dashboard (Sellers, Products, Audit log).
+`--reset` removes the demo rows. The audit log is append-only, so the audit entries of the demo actions stay.
 
 ## 7. Start the server
 ```

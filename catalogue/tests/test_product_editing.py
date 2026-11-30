@@ -1,8 +1,9 @@
 import datetime
+import tempfile
 
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.core.files.uploadedfile import SimpleUploadedFile
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 
 from accounts.permissions import ADMIN
@@ -55,6 +56,7 @@ class EditingScenario(TestCase):
         return make_product(self.profile, self.food, status=status, title=kwargs.pop('title', 'Mango Pickle'), **kwargs)
 
 
+@override_settings(MEDIA_ROOT=tempfile.mkdtemp(prefix='gf-media-test-'))
 class SellerOnlyEditTests(EditingScenario):
     def test_seller_can_edit_a_draft_and_status_is_unchanged(self):
         product = self._product()
