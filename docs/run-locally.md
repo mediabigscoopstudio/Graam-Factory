@@ -1,14 +1,14 @@
 # Run Graam Factory locally
 
-Branch: `phase2bc-stage-3-fulfilment` (stacked on Phase 1, Phase 2A, and Phase 2B/2C Stages 1 and 2).
-On `phase2bc-stage-2-razorpay` every step works except step 6, because `seed_demo_data` arrives with Stage 3.
+Branch: `phase2bc-stage-4-master-screens` (stacked on Phase 1, Phase 2A, and Phase 2B/2C Stages 1 to 3).
+Step 5 now runs two more migrations (`orders` 0008 and 0009), so run `migrate` again after switching branch.
 Python 3.14, PostgreSQL, Django 6.1.
 
 ## 1. Get the branch
 ```
 cd /Volumes/Juggernut_Assist/Projects/Graamfactory/graam_factory
 git fetch origin
-git checkout phase2bc-stage-3-fulfilment
+git checkout phase2bc-stage-4-master-screens
 ```
 
 ## 2. Install
@@ -59,8 +59,12 @@ It refuses to run unless `DJANGO_DEBUG=True`. Run twice, the second run changes 
 What it creates, all labelled DEMO and all through the real services with a fake gateway (no Razorpay calls):
 - 6 sellers: draft, under review, needs information, approved, rejected, suspended, with documents.
 - Products in every status (draft, submitted, needs changes, approved, rejected, live, paused, archived).
-- 12 orders: pending payment, paid, accepted, packed, dispatched, delivered and cancelled, including one
-  partial refund, one full refund, one open return request, and one multi-seller order.
+- 21 orders: pending payment, paid, accepted, packed, dispatched, delivered and cancelled, including a partial
+  refund, a full refund and a multi-seller order.
+- Returns in every state: requested, being checked, approved (waiting for its refund), rejected, refunded.
+- Refunds: processed, one waiting for approval, one stuck PROCESSING.
+- Things that need attention: a cancellation that never finished, a payout that is overdue, a payout that failed,
+  a failed webhook and a webhook that needs review.
 Demo logins have no password, so they cannot be used to sign in. Look at the demo data from the master
 dashboard (Sellers, Products, Audit log).
 `--reset` removes the demo rows. The audit log is append-only, so the audit entries of the demo actions stay.
@@ -87,10 +91,30 @@ Modern browsers send `*.localhost` to 127.0.0.1. If yours does not, add this lin
 ## 9. Log in to the master dashboard
 1. Open http://master.localhost:8000/login/
 2. Enter the email and password from `create_super_admin`.
-3. You land on `/dashboard/`. Other pages: `/sellers/`, `/products/`, `/audit/`, `/ui/`.
+3. You land on `/dashboard/`. Other pages: `/sellers/`, `/products/`, `/audit/`, `/ui/`, and the Commerce
+   section described below.
 
 Master login is email and password only. There is no Google sign-in on the master host. Five wrong attempts lock that email and IP for 15 minutes.
-Orders, Payments and Refunds screens arrive with Stage 4 of the order and payment work.
+
+### The Commerce screens (Stage 4), all master-only
+Run `python manage.py seed_demo_data` first so every state has something to look at. Base URL
+`http://master.localhost:8000`.
+
+| Screen | URL | What to check |
+|---|---|---|
+| Needs attention | `/attention/` | Six lists: stuck cancel (Resume cancel), processing refund (Resume), payment needing review, failed webhook (Retry), failed payout, overdue payout (Release). The sidebar badge counts them. |
+| Orders | `/orders/` and an order | Our status and "Razorpay: ..." side by side, the per-seller split with each payout, the audit timeline, links to the payment, refunds, returns and ledger. |
+| Payments | `/payments/` and a payment | Webhook events received for that payment. |
+| Refunds | `/refunds/` and a refund | Pending approval and processing are first and pink. Approve or resume opens a dialog that states the amount. |
+| Returns | `/returns/` and a return | Check note, approve all or part, reject, complete refund. A refund that is still processing says so and stays approved. |
+| Ledger | `/ledger/` and an order | The invariant for every order, failing orders first and in red. |
+| Webhooks | `/webhooks/` | Status counts, filter, Retry on failed events. |
+
+To see the retype-amount check, lower the threshold with a new `FeeConfig` row (rows are append-only) or approve
+a refund of ₹500 or more: the dialog then asks you to type the amount again.
+The demo uses a fake gateway for seeding only. Buttons on these screens call the real gateway
+(`RAZORPAY_*` in `.env`), so with test keys a refund or payout you press is a real sandbox call. Without keys,
+the button reports "Razorpay is not available" and changes nothing.
 
 ## 10. Run the tests
 ```

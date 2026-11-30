@@ -159,8 +159,11 @@ class Command(BaseCommand):
             'needs info, approved, rejected, suspended)',
             f'{Product.objects.filter(seller__user__email__endswith=DOMAIN).count()} products in every status',
             f'{len(orders)} orders (pending, paid, accepted, packed, dispatched, delivered, cancelled)',
-            f'{Refund.objects.filter(order__customer__email__endswith=DOMAIN).count()} refunds, '
-            f'{ReturnRequest.objects.filter(seller_order__order__customer__email__endswith=DOMAIN).count()} open return',
+            f'{Refund.objects.filter(order__customer__email__endswith=DOMAIN).count()} refunds (processed, pending '
+            'approval, processing), '
+            f'{ReturnRequest.objects.filter(seller_order__order__customer__email__endswith=DOMAIN).count()} returns '
+            '(requested, checking, approved, rejected, refunded)',
+            'Needs attention: a stuck cancel, a processing refund, a failed and a review webhook, an overdue and a failed payout',
             f'Remove it all with: python manage.py seed_demo_data --reset',
         ]
 
@@ -375,7 +378,82 @@ class Command(BaseCommand):
         SellerOrder.objects.filter(order=o12).update(accept_by=self.now - datetime.timedelta(hours=1))
         fulfilment.cancel_seller_order(o12.seller_orders.get(), actor=None, system=True, gateway=self.gateway,
                                        reason='DEMO: the seller did not accept in time.')
+        self._stage_4_states(add, (c1, c2, c3), mango, lemon)
         return made
+
+    def _delivered(self, add, n, customer, lines, *, days_ago=0):
+        order = add(self._pay(self._place(customer, lines, f'o{n:02d}'), n))
+        self._walk(order, 'deliver', now=self.now - datetime.timedelta(days=days_ago))
+        return order
+
+    def _open_return(self, order, customer, note):
+        item = OrderItem.objects.get(seller_order__order=order)
+        return returns.open_return_request(item.seller_order, requested_by=customer, reason_code='DAMAGED',
+                                           customer_note=note, lines=[(item, 1)], now=self.now)
+
+    def _stage_4_states(self, add, customers, mango, lemon):
+        """One order for every state the master Orders, Returns, Refunds and Needs attention screens show."""
+        c1, c2, c3 = customers
+        # Returns: being checked, approved and waiting for its refund, rejected, refunded.
+        rr = self._open_return(self._delivered(add, 13, c1, [(lemon, 1)]), c1, 'DEMO: lid was loose.')
+        returns.start_check(rr, actor=self.master, note='DEMO: photos received, checking with the seller.')
+        rr = self._open_return(self._delivered(add, 14, c2, [(mango, 1)]), c2, 'DEMO: wrong flavour.')
+        returns.start_check(rr, actor=self.master, note='DEMO: confirmed against the packing photo.')
+        returns.approve_return(rr, actor=self.master, note='DEMO: approved in full.')
+        rr = self._open_return(self._delivered(add, 15, c3, [(lemon, 1)]), c3, 'DEMO: changed my mind.')
+        returns.start_check(rr, actor=self.master, note='DEMO: item was opened and used.')
+        returns.reject_return(rr, actor=self.master, reason='DEMO: used items cannot be returned.')
+        rr = self._open_return(self._delivered(add, 16, c1, [(mango, 1)]), c1, 'DEMO: arrived crushed.')
+        returns.start_check(rr, actor=self.master, note='DEMO: crushed box confirmed.')
+        returns.approve_return(rr, actor=self.master, note='DEMO: approved in full.')
+        returns.complete_refund(rr, actor=self.master, gateway=self.gateway, confirm_amount_paise=self._amount_of(rr))
+
+        # Refunds: one waiting for approval, one stuck PROCESSING after the Razorpay refund call failed.
+        order = self._delivered(add, 17, c2, [(lemon, 1)])
+        item = OrderItem.objects.get(seller_order__order=order)
+        request_refund(order, lines=[(item, 1)], reason_code='QUALITY_ISSUE', note='DEMO: waiting for approval.',
+                       requested_by=self.master)
+        order = self._delivered(add, 18, c3, [(mango, 1)])
+        item = OrderItem.objects.get(seller_order__order=order)
+        refund = request_refund(order, lines=[(item, 1)], reason_code='QUALITY_ISSUE',
+                                note='DEMO: stuck while processing.', requested_by=self.master)
+        self.gateway.fail_after = {'create_refund': 0}
+        try:
+            approve_refund(refund, approved_by=self.master, gateway=self.gateway,
+                           confirm_amount_paise=refund.amount_paise)
+        except Exception:
+            pass   # expected: the refund stays PROCESSING and shows on Needs attention
+        self.gateway.fail_after = {}
+
+        # A cancellation that was claimed and never finished (its refund call failed).
+        order = add(self._pay(self._place(c1, [(lemon, 1)], 'o19'), 19))
+        seller_order = order.seller_orders.get()
+        self.gateway.fail_after = {'create_refund': 0}
+        try:
+            fulfilment.cancel_seller_order(seller_order, actor=seller_order.seller.user, gateway=self.gateway,
+                                           reason='DEMO: seller could not fulfil.',
+                                           now=self.now - datetime.timedelta(minutes=30))
+        except Exception:
+            pass
+        self.gateway.fail_after = {}
+
+        # Payouts: one overdue (delivered 12 days ago, nothing in the way), one that failed at Razorpay.
+        self._delivered(add, 20, c2, [(mango, 1)], days_ago=12)
+        order = self._delivered(add, 21, c3, [(lemon, 1)], days_ago=1)
+        Transfer.objects.filter(seller_order__order=order).update(
+            status=Transfer.FAILED, rzp_status='failed', failure_reason='DEMO: the bank rejected the transfer.')
+
+        # Webhooks: one failed, one that needs a person to decide.
+        WebhookEvent.objects.create(event_id='demo-failed-webhook', event_type='refund.processed',
+                                    status=WebhookEvent.FAILED, attempts=2, error='DEMO: KeyError: refund entity missing',
+                                    payload={'event': 'refund.processed', 'payload': {}})
+        WebhookEvent.objects.create(event_id='demo-review-webhook', event_type='payment.captured',
+                                    status=WebhookEvent.NEEDS_REVIEW,
+                                    error='DEMO: a second payment arrived for an order that is already paid.',
+                                    payload={'event': 'payment.captured', 'payload': {}})
+
+    def _amount_of(self, return_request):
+        return ReturnRequest.objects.get(pk=return_request.pk).approved_amount_paise
 
     def _pay_pending(self, order):
         start_payment(order, gateway=self.gateway)

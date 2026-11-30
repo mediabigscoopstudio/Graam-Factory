@@ -6,7 +6,7 @@ from unittest import mock
 from django.core.management import CommandError, call_command
 from django.test import TestCase, override_settings
 
-from accounts.models import SellerProfile, User
+from accounts.models import SellerProfile, StaffProfile, User
 from accounts.tests.helpers import make_seller
 from catalogue import constants as c
 from catalogue.models import Product
@@ -67,20 +67,52 @@ class SeedDemoDataTests(TestCase):
         self.assertTrue(all(t.startswith('DEMO') for t in titles))
         self.assertTrue(all(u.first_name == 'DEMO' for u in User.objects.filter(email__endswith='@demo.graamfactory.test')))
 
-    def test_twelve_orders_across_every_state(self):
-        self.assertEqual(self._demo_orders().count(), 12)
+    def test_twenty_one_orders_across_every_state(self):
+        self.assertEqual(self._demo_orders().count(), 21)
         self.assertEqual(set(self._demo_orders().values_list('status', flat=True)),
                          {Order.PENDING_PAYMENT, Order.PAID, Order.CANCELLED})
         seller_statuses = set(SellerOrder.objects.filter(order__in=self._demo_orders()).values_list('status', flat=True))
         self.assertEqual(seller_statuses, {'PLACED', 'PAID', 'ACCEPTED', 'PACKED', 'DISPATCHED', 'DELIVERED', 'CANCELLED'})
 
-    def test_partial_and_full_refunds_and_one_open_return(self):
+    def test_refunds_in_every_state_that_matters(self):
         refunds = Refund.objects.filter(order__in=self._demo_orders())
-        self.assertGreaterEqual(refunds.count(), 4)  # partial, full (two lines), and two cancellations
-        self.assertTrue(all(r.status == Refund.PROCESSED for r in refunds))
+        self.assertGreaterEqual(refunds.count(), 6)
+        self.assertEqual(set(refunds.values_list('status', flat=True)),
+                         {Refund.PROCESSED, Refund.PENDING_APPROVAL, Refund.PROCESSING})
+
+    def test_returns_in_every_state(self):
         returns = ReturnRequest.objects.filter(seller_order__order__in=self._demo_orders())
-        self.assertEqual(returns.count(), 1)
-        self.assertEqual(returns.get().status, ReturnRequest.REQUESTED)
+        self.assertEqual(set(returns.values_list('status', flat=True)),
+                         {ReturnRequest.REQUESTED, ReturnRequest.CHECK_IN_PROGRESS, ReturnRequest.APPROVED,
+                          ReturnRequest.REJECTED, ReturnRequest.REFUNDED})
+
+    def test_every_needs_attention_kind_is_present(self):
+        from master.commerce import attention_items
+        items = attention_items()
+        for kind in ('stuck_cancels', 'processing_refunds', 'needs_review', 'failed_webhooks', 'failed_transfers',
+                     'overdue_transfers'):
+            self.assertTrue(items[kind], f'the seed shows no {kind}')
+
+    def test_every_master_commerce_screen_renders_with_the_demo_data(self):
+        from accounts.tests.base import host_header
+        from accounts.tests.helpers import sign_in_master
+        from master.tests.test_commerce import _HOST_ROOT
+        from payments.models import Payment, WebhookEvent
+        master = User.objects.create_superuser(email='seed-viewer@example.com', password='pw12345!')
+        StaffProfile.objects.create(user=master, role=StaffProfile.SUPER_ADMIN)
+        sign_in_master(self.client, master)
+        order = self._demo_orders().filter(status=Order.PAID).first()
+        paths = ['/orders/', f'/orders/{order.pk}/', '/payments/', f'/payments/{Payment.objects.first().pk}/',
+                 '/refunds/', '/returns/', '/attention/', '/ledger/', f'/ledger/{order.pk}/', '/webhooks/']
+        paths += [f'/refunds/{r.pk}/' for r in Refund.objects.filter(order__in=self._demo_orders())]
+        paths += [f'/returns/{r.pk}/' for r in ReturnRequest.objects.filter(seller_order__order__in=self._demo_orders())]
+        paths += [f'/webhooks/{e.pk}/' for e in WebhookEvent.objects.filter(event_id__startswith='demo-')[:3]]
+        with override_settings(ALLOWED_HOSTS=['localhost', '127.0.0.1', _HOST_ROOT, f'.{_HOST_ROOT}']):
+            for path in paths:
+                response = self.client.get(path, HTTP_HOST=host_header('master'))
+                self.assertEqual(response.status_code, 200, path)
+            listing = self.client.get('/ledger/', HTTP_HOST=host_header('master'))
+            self.assertContains(listing, 'The invariant holds')
 
     def test_every_paid_order_balances_in_the_ledger(self):
         for order in self._demo_orders().filter(razorpay_order_id__isnull=False, status__in=[Order.PAID, Order.CANCELLED]):
@@ -105,7 +137,7 @@ class SeedDemoDataTests(TestCase):
     def test_reset_then_seed_again_works(self):
         run('--reset')
         run()
-        self.assertEqual(self._demo_orders().count(), 12)
+        self.assertEqual(self._demo_orders().count(), 21)
 
 
 class RefusesOutsideDebugTests(TestCase):
