@@ -1,14 +1,16 @@
 """Read-only querysets for the master dashboard. Views call these; nothing here writes."""
 import datetime
 
-from django.db.models import Case, Count, IntegerField, Min, Q, Value, When
+from django.db.models import Case, CharField, Count, IntegerField, Min, OuterRef, Q, Subquery, Value, When
+from django.db.models.functions import Cast, Coalesce
 from django.utils import timezone
 
 from accounts.models import SellerProfile
 from accounts.seller_states import APPROVAL_STATUS_CHOICES, DOCS_SUBMITTED, SUSPENDED, UNDER_REVIEW
 from audit.models import AuditLog
+from catalogue import constants as catalogue_constants
 from catalogue.constants import PRODUCT_SUBMITTED
-from catalogue.models import Product
+from catalogue.models import Category, Product
 from seller.models import SellerDocument
 
 WAITING_SELLER_STATUSES = (DOCS_SUBMITTED, UNDER_REVIEW)
@@ -116,3 +118,56 @@ def audit_list(filters):
     if filters.get('date_to'):
         queryset = queryset.filter(created_at__date__lte=filters['date_to'])
     return queryset.order_by('-created_at', '-pk')
+
+
+def qualify_queue(filters):
+    """Submitted products, oldest submission first. The submission time is the audit row that moved it to
+    SUBMITTED (a category change during review does not send it to the back)."""
+    submitted_at = (AuditLog.objects
+                    .filter(target_app_label='catalogue', target_model='product',
+                            target_id=Cast(OuterRef('pk'), CharField()),
+                            action='PRODUCT_STATUS_CHANGED', after__status=PRODUCT_SUBMITTED)
+                    .order_by('-created_at').values('created_at')[:1])
+    queryset = (Product.objects.filter(status=PRODUCT_SUBMITTED)
+                .select_related('seller__user', 'category')
+                .annotate(submitted_at=Coalesce(Subquery(submitted_at), 'updated_at')))
+    if filters.get('category'):
+        queryset = queryset.filter(category=filters['category'])
+    q = (filters.get('q') or '').strip()
+    if q:
+        queryset = queryset.filter(Q(seller__business_name__icontains=q) | Q(seller__user__email__icontains=q)
+                                   | Q(title__icontains=q))
+    return queryset.order_by('submitted_at', 'pk')
+
+
+def qualify_count():
+    return Product.objects.filter(status=PRODUCT_SUBMITTED).count()
+
+
+def category_tree():
+    """Every category in tree order (parents, then their children) with product counts and button states."""
+    own_total = dict(Product.objects.values_list('category_id').annotate(n=Count('pk')))
+    own_live = dict(Product.objects.filter(status=catalogue_constants.PRODUCT_LIVE)
+                    .values_list('category_id').annotate(n=Count('pk')))
+    categories = list(Category.objects.select_related('parent').order_by('sort_order', 'name', 'pk'))
+    children = {}
+    for category in categories:
+        children.setdefault(category.parent_id, []).append(category)
+    rows = []
+
+    def walk(parent_id, depth):
+        siblings = children.get(parent_id, [])
+        for index, category in enumerate(siblings):
+            kids = children.get(category.pk, [])
+            family = [category.pk, *[k.pk for k in kids]]
+            rows.append({
+                'category': category, 'depth': depth, 'is_first': index == 0, 'is_last': index == len(siblings) - 1,
+                'products': sum(own_total.get(pk, 0) for pk in family),
+                'live': sum(own_live.get(pk, 0) for pk in family),
+                'own_products': own_total.get(category.pk, 0),
+                'has_children': bool(kids),
+            })
+            walk(category.pk, depth + 1)
+
+    walk(None, 0)
+    return rows

@@ -22,6 +22,11 @@
         <li><a class="gf-nav-link" href="{% url 'products_list' %}"{% if active_nav == 'products' %} aria-current="page"{% endif %}>Products</a></li>
         <li><a class="gf-nav-link" href="{% url 'audit_list' %}"{% if active_nav == 'audit' %} aria-current="page"{% endif %}>Audit log</a></li>
       </ul>
+      <p class="gf-nav-heading">Catalogue</p>
+      <ul class="gf-nav">
+        <li><a class="gf-nav-link" href="{% url 'qualify_queue' %}"{% if active_nav == 'qualify' %} aria-current="page"{% endif %}>To qualify{% qualify_badge %}</a></li>
+        <li><a class="gf-nav-link" href="{% url 'categories_list' %}"{% if active_nav == 'categories' %} aria-current="page"{% endif %}>Categories</a></li>
+      </ul>
       <p class="gf-nav-heading">Commerce</p>
       <ul class="gf-nav">
         <li><a class="gf-nav-link" href="{% url 'attention' %}"{% if active_nav == 'attention' %} aria-current="page"{% endif %}>Needs attention{% attention_badge %}</a></li>

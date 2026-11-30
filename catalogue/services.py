@@ -12,12 +12,12 @@ from django.utils import timezone
 from django.utils.text import slugify
 
 from accounts.models import SellerProfile
-from accounts.permissions import ADMIN, SUPER_ADMIN
+from accounts.permissions import ADMIN, SUPER_ADMIN, is_master_user
 from audit.services import log_action
 
 from . import constants as c
 from .claims import CLAIMS
-from .models import CategoryDocumentRequirement, DocumentType, Product, ProductImage, ProductVariant
+from .models import Category, CategoryDocumentRequirement, DocumentType, Product, ProductImage, ProductVariant
 
 PRODUCT_SELLER = 'SELLER'
 PRODUCT_STAFF = 'STAFF'
@@ -179,7 +179,7 @@ def _unique_slug(seller, title):
 
 PRODUCT_CREATE_FIELDS = {
     'title', 'story', 'origin_village', 'origin_district', 'origin_state',
-    'origin_pincode', 'description', 'attributes', 'claims',
+    'origin_pincode', 'description', 'attributes', 'claims', 'regulatory_details',
 }
 
 
@@ -189,6 +189,8 @@ def create_product(seller, category, *, actor, request=None, **fields):
 
     if actor is None or actor.pk != seller.user_id:
         raise PermissionDenied('Only the seller can create products.')
+    if not category_is_visible(category):
+        raise ValidationError('This category is hidden and cannot take new products.')
     if seller.approval_status != SellerProfile.APPROVAL_APPROVED:
         raise ValidationError('The seller must be approved before creating products.')
     seller_category = SellerCategory.objects.filter(seller=seller, category=category).first()
@@ -508,3 +510,313 @@ def stop_product(product, *, actor, reason, request=None):
         request=request,
     )
 
+
+
+# --- categories (master only) -----------------------------------------------------------------------------
+
+def _require_master(actor):
+    if actor is None or not is_master_user(actor):
+        raise PermissionDenied('Only the master dashboard can do this.')
+
+
+def category_is_visible(category):
+    """A category is visible when it and its parent are not hidden. Reads the current rows, not the caller's copy."""
+    fresh = Category.objects.select_related('parent').get(pk=category.pk)
+    return fresh.is_active and (fresh.parent_id is None or fresh.parent.is_active)
+
+
+def category_family(category):
+    """The category and its sub-categories."""
+    return [category.pk, *category.children.values_list('pk', flat=True)] if category.pk else []
+
+
+def live_product_count(category):
+    """Active (LIVE) products in this category or any sub-category."""
+    return Product.objects.filter(category_id__in=category_family(category), status=c.PRODUCT_LIVE).count()
+
+
+def product_count(category):
+    return Product.objects.filter(category_id__in=category_family(category)).count()
+
+
+def _category_snapshot(category):
+    return {'name': category.name, 'slug': category.slug, 'parent': category.parent.name if category.parent else None,
+            'is_active': category.is_active, 'sort_order': category.sort_order, 'risk_tier': category.risk_tier}
+
+
+def _clean_name(name):
+    name = (name or '').strip()
+    if not name:
+        raise ValidationError('Give the category a name.')
+    if len(name) > 120:
+        raise ValidationError('The name can be at most 120 characters.')
+    return name
+
+
+def _slug_for(name, explicit, *, exclude_pk=None):
+    """An explicit slug must be free. A slug made from the name gets -2, -3 ... until it is."""
+    taken = Category.objects.exclude(pk=exclude_pk) if exclude_pk else Category.objects.all()
+    if explicit:
+        slug = slugify(explicit)[:140]
+        if not slug:
+            raise ValidationError('That slug has no usable characters.')
+        if taken.filter(slug=slug).exists():
+            raise ValidationError(f'The slug "{slug}" is already used by another category.')
+        return slug
+    base = slugify(name)[:130] or 'category'
+    slug, counter = base, 2
+    while taken.filter(slug=slug).exists():
+        slug = f'{base}-{counter}'
+        counter += 1
+    return slug
+
+
+def _next_sort_order(parent):
+    last = Category.objects.filter(parent=parent).order_by('-sort_order').first()
+    return (last.sort_order + 10) if last else 10
+
+
+def create_category(*, actor, name, parent=None, slug='', risk_tier=Category.RISK_LOW, request=None):
+    _require_master(actor)
+    name = _clean_name(name)
+    if risk_tier not in dict(Category.RISK_CHOICES):
+        raise ValidationError('Choose a risk tier.')
+    with transaction.atomic():
+        category = Category(name=name, slug=_slug_for(name, slug), parent=parent, risk_tier=risk_tier,
+                            sort_order=_next_sort_order(parent))
+        category.full_clean()
+        category.save()
+        log_action(actor=actor, action='CATEGORY_CREATED', target=category, after=_category_snapshot(category),
+                   request=request)
+    return category
+
+
+def rename_category(category, *, actor, name, slug=None, request=None):
+    """Rename. The slug only changes when asked, and never once the category or a sub-category has products."""
+    _require_master(actor)
+    name = _clean_name(name)
+    with transaction.atomic():
+        category = Category.objects.select_for_update().get(pk=category.pk)
+        before = _category_snapshot(category)
+        new_slug = category.slug
+        if slug and slugify(slug) != category.slug:
+            if product_count(category):
+                raise ValidationError('The slug is fixed once the category has products, because links depend on it.')
+            new_slug = _slug_for(name, slug, exclude_pk=category.pk)
+        if name == category.name and new_slug == category.slug:
+            return category
+        category.name, category.slug = name, new_slug
+        category.save(update_fields=['name', 'slug'])
+        log_action(actor=actor, action='CATEGORY_RENAMED', target=category, before=before,
+                   after=_category_snapshot(category), request=request)
+    return category
+
+
+def move_category(category, *, actor, parent, request=None):
+    """Move under `parent`, or to the top level with parent None. No cycles, at most two levels."""
+    _require_master(actor)
+    with transaction.atomic():
+        category = Category.objects.select_for_update().get(pk=category.pk)
+        if parent is not None:
+            parent = Category.objects.get(pk=parent.pk)
+            if parent.pk == category.pk or category.pk in _ancestor_ids(parent):
+                raise ValidationError('A category cannot be moved under itself or one of its own sub-categories.')
+        if category.parent_id == (parent.pk if parent else None):
+            return category
+        before = _category_snapshot(category)
+        category.parent = parent
+        category.sort_order = _next_sort_order(parent)
+        category.full_clean()
+        category.save(update_fields=['parent', 'sort_order'])
+        log_action(actor=actor, action='CATEGORY_MOVED', target=category, before=before,
+                   after=_category_snapshot(category), request=request)
+    return category
+
+
+def _ancestor_ids(category):
+    ids, node = [], category
+    while node is not None and node.pk not in ids:
+        ids.append(node.pk)
+        node = node.parent
+    return ids
+
+
+def reorder_category(category, *, actor, direction, request=None):
+    """Move one place up or down among its siblings. Sort orders are renumbered 10, 20, 30 first."""
+    _require_master(actor)
+    if direction not in ('up', 'down'):
+        raise ValidationError('Choose up or down.')
+    with transaction.atomic():
+        category = Category.objects.select_for_update().get(pk=category.pk)
+        siblings = list(Category.objects.select_for_update().filter(parent_id=category.parent_id)
+                        .order_by('sort_order', 'name', 'pk'))
+        index = next(i for i, sibling in enumerate(siblings) if sibling.pk == category.pk)
+        target = index - 1 if direction == 'up' else index + 1
+        if target < 0 or target >= len(siblings):
+            raise ValidationError('It is already at the ' + ('top' if direction == 'up' else 'bottom') + '.')
+        siblings[index], siblings[target] = siblings[target], siblings[index]
+        before = {'sort_order': category.sort_order}
+        for position, sibling in enumerate(siblings, start=1):
+            if sibling.sort_order != position * 10:
+                sibling.sort_order = position * 10
+                sibling.save(update_fields=['sort_order'])
+        category.refresh_from_db()
+        log_action(actor=actor, action='CATEGORY_REORDERED', target=category, before=before,
+                   after={'sort_order': category.sort_order, 'direction': direction}, request=request)
+    return category
+
+
+def set_category_visibility(category, *, actor, visible, request=None):
+    """Hide or show. A category with active (LIVE) products, here or below, cannot be hidden."""
+    _require_master(actor)
+    with transaction.atomic():
+        category = Category.objects.select_for_update().get(pk=category.pk)
+        if category.is_active == visible:
+            return category
+        if not visible:
+            live = live_product_count(category)
+            if live:
+                raise ValidationError(
+                    f'{live} active product(s) are in this category. Move them to another category first.')
+        before = _category_snapshot(category)
+        category.is_active = visible
+        category.save(update_fields=['is_active'])
+        log_action(actor=actor, action='CATEGORY_SHOWN' if visible else 'CATEGORY_HIDDEN', target=category,
+                   before=before, after=_category_snapshot(category), request=request)
+    return category
+
+
+def delete_category(category, *, actor, request=None):
+    """Delete an empty category. Refused with active products, any products, sub-categories or approved sellers."""
+    _require_master(actor)
+    SellerCategory, _SellerDocument = _seller_models()
+    with transaction.atomic():
+        category = Category.objects.select_for_update().get(pk=category.pk)
+        live = live_product_count(category)
+        if live:
+            raise ValidationError(
+                f'{live} active product(s) are in this category. Move them to another category first.')
+        if product_count(category):
+            raise ValidationError('This category has products. Move them to another category first.')
+        if category.children.exists():
+            raise ValidationError('This category has sub-categories. Move or delete them first.')
+        if SellerCategory.objects.filter(category=category).exists():
+            raise ValidationError('Sellers have applied for this category. Hide it instead of deleting it.')
+        requirements = category.requirements.count()
+        snapshot = _category_snapshot(category)
+        log_action(actor=actor, action='CATEGORY_DELETED', target=category, before=snapshot,
+                   note=f'{requirements} document requirement(s) removed with it.', request=request)
+        category.delete()
+
+
+def change_product_category(product, category, *, actor, request=None):
+    """Master, while reviewing: put a submitted product in a better category. The seller must be approved for it."""
+    _require_master(actor)
+    SellerCategory, _SellerDocument = _seller_models()
+    with transaction.atomic():
+        product = Product.objects.select_for_update().select_related('seller', 'category').get(pk=product.pk)
+        if product.status != c.PRODUCT_SUBMITTED:
+            raise ValidationError('The category can only be changed while a product is waiting for review.')
+        if category.pk == product.category_id:
+            return product
+        if not category_is_visible(category):
+            raise ValidationError('That category is hidden.')
+        approved = SellerCategory.objects.filter(seller=product.seller, category=category, status='APPROVED').exists()
+        if not approved:
+            raise ValidationError(
+                'The seller is not approved for that category. Approve them for it first, or choose another.')
+        before = product.category
+        product.category = category
+        product.save(update_fields=['category', 'updated_at'])
+        log_action(actor=actor, action='PRODUCT_CATEGORY_CHANGED', target=product,
+                   before={'category': before.name}, after={'category': category.name}, request=request)
+    return product
+
+
+# --- product qualification (master only) --------------------------------------------------------------------
+
+CHECKLIST = [
+    ('photos', 'The photos are genuine and clear'),
+    ('title_description', 'The title and description are accurate'),
+    ('category', 'The category is correct'),
+    ('price', 'The price is sensible'),
+    ('origin_story', 'The maker story or origin is present'),
+    ('seller_documents', "The seller's documents are approved"),
+    ('licence_details', 'Licence or label details are present (food, cosmetics and other regulated items)'),
+]
+CHECKLIST_LABELS = dict(CHECKLIST)
+
+REJECTION_CODES = [
+    ('PROHIBITED', 'Prohibited or unsafe item'),
+    ('NOT_GENUINE', 'Photos or details are not genuine'),
+    ('MISSING_COMPLIANCE', 'Missing licence or compliance details'),
+    ('DUPLICATE', 'Duplicate listing'),
+    ('QUALITY', 'Quality is below our standard'),
+    ('OTHER', 'Another reason (explain in the note)'),
+]
+
+REVIEW_DECISIONS = {'approve': c.PRODUCT_APPROVED, 'needs_changes': c.PRODUCT_NEEDS_CHANGES,
+                    'reject': c.PRODUCT_REJECTED}
+
+
+def is_regulated(product):
+    """Licence or label details are required above LOW risk, or when the seller makes claims."""
+    return product.category.risk_tier != product.category.RISK_LOW or bool(product.claims)
+
+
+def required_checklist_keys(product):
+    keys = [key for key, _label in CHECKLIST if key != 'licence_details']
+    if is_regulated(product):
+        keys.append('licence_details')
+    return keys
+
+
+def review_product(product, *, actor, decision, checklist, reason='', reason_code='', request=None):
+    """The master's decision on a submitted product, with the checklist behind it.
+
+    Approve: every required item ticked, and the seller's documents really in order. Send back: a reason.
+    Reject: a reason code and a note. The checklist, reason and reviewer are stored on the product and in the
+    audit log. Activation (and the seller's publish step) stay separate.
+    """
+    _require_master(actor)
+    if decision not in REVIEW_DECISIONS:
+        raise ValidationError('Choose approve, send back, or reject.')
+    ticked = {key: bool(checklist.get(key)) for key, _label in CHECKLIST}
+    reason, reason_code = (reason or '').strip(), (reason_code or '').strip()
+    with transaction.atomic():
+        product = Product.objects.select_for_update().select_related('seller', 'category').get(pk=product.pk)
+        required = required_checklist_keys(product)
+        if decision == 'approve':
+            unticked = [CHECKLIST_LABELS[key] for key in required if not ticked[key]]
+            if unticked:
+                raise ValidationError('Tick every required check before approving: ' + '; '.join(unticked) + '.')
+            problems = []
+            missing = missing_documents(product.seller, product.category)
+            if missing:
+                problems.append('Seller documents missing: ' + ', '.join(r.document_type.code for r in missing) + '.')
+            bad_claims = missing_claim_documents(product.seller, product.claims)
+            if bad_claims:
+                problems.append('Claims without a valid document: ' + ', '.join(bad_claims) + '.')
+            if problems:
+                raise ValidationError(problems)
+        elif decision == 'needs_changes':
+            if not reason:
+                raise ValidationError('Tell the seller what to change.')
+        else:
+            if reason_code not in dict(REJECTION_CODES):
+                raise ValidationError('Choose a rejection reason.')
+            if not reason:
+                raise ValidationError('Add a note explaining the rejection.')
+        now = timezone.now()
+        record = {'items': ticked, 'required': required, 'decision': decision, 'reviewed_by': actor.email,
+                  'reviewed_at': now.isoformat()}
+        text_for_seller = reason if decision != 'approve' else ''
+        product = _change_product_status(
+            product, REVIEW_DECISIONS[decision], actor=actor, note=reason, request=request,
+            extra={'moderated_by': actor, 'moderated_at': now, 'rejection_reason': text_for_seller,
+                   'rejection_code': reason_code if decision == 'reject' else '', 'review_checklist': record})
+        log_action(actor=actor, action='PRODUCT_REVIEWED', target=product,
+                   after={'decision': decision, 'checklist': ticked, 'required': required,
+                          'reason_code': reason_code if decision == 'reject' else ''},
+                   note=reason, request=request)
+    return product

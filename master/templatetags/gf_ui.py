@@ -65,3 +65,16 @@ def attention_badge():
     except Exception:
         return ''
     return format_html(' <span class="gf-chip gf-chip--pink" aria-label="{} item(s) need attention">{}</span>', count, count) if count else ''
+
+
+@register.simple_tag
+def qualify_badge():
+    """How many submitted products are waiting to be qualified."""
+    from django.utils.html import format_html
+
+    from master.selectors import qualify_count
+    try:
+        count = qualify_count()
+    except Exception:
+        return ''
+    return format_html(' <span class="gf-chip gf-chip--lime" aria-label="{} waiting">{}</span>', count, count) if count else ''

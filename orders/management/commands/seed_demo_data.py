@@ -24,7 +24,8 @@ from accounts.models import CustomerProfile, SellerProfile, StaffProfile, User
 from accounts.services import transition_seller
 from catalogue import constants as c
 from catalogue.models import Category, DocumentType, Product, ProductImage, ProductVariant
-from catalogue.services import create_product, moderate_product, publish_product, save_variant, stop_product, submit_product
+from catalogue.services import (CHECKLIST, create_product, publish_product, review_product, save_variant, stop_product,
+                                submit_product)
 from orders import fulfilment, returns
 from orders.models import Order, OrderItem, ReturnCheck, ReturnRequest, SellerOrder, Shipment
 from orders.services import create_order
@@ -246,7 +247,9 @@ class Command(BaseCommand):
         user = seller.user
         product = create_product(seller, category, actor=user, title=title, origin_village='DEMO Village',
                                  origin_district='Jhansi', origin_state='Uttar Pradesh', origin_pincode='284001',
-                                 story='DEMO product. Not a real listing.')
+                                 story='DEMO product. Not a real listing.',
+                                 regulatory_details=('DEMO FSSAI licence 10000000000000. Label lists ingredients.'
+                                                     if category == self.pickles else ''))
         if status == 'DRAFT':
             return product
         variant = save_variant(product, actor=user, sku=f'DEMO-{uuid4().hex[:8].upper()}', label='250 g',
@@ -260,14 +263,16 @@ class Command(BaseCommand):
         submit_product(product, actor=user)
         if status == 'SUBMITTED':
             return product
+        ticked = {key: True for key, _label in CHECKLIST}
         if status == 'NEEDS_CHANGES':
-            moderate_product(product, actor=self.master, decision=c.PRODUCT_NEEDS_CHANGES,
-                             reason='DEMO: the photo is too dark.')
+            review_product(product, actor=self.master, decision='needs_changes', reason='DEMO: the photo is too dark.',
+                           checklist={**ticked, 'photos': False})
         elif status == 'REJECTED':
-            moderate_product(product, actor=self.master, decision=c.PRODUCT_REJECTED,
-                             reason='DEMO: the label does not list ingredients.')
+            review_product(product, actor=self.master, decision='reject', reason_code='MISSING_COMPLIANCE',
+                           reason='DEMO: the label does not list ingredients.',
+                           checklist={**ticked, 'licence_details': False})
         else:
-            moderate_product(product, actor=self.master, decision=c.PRODUCT_APPROVED)
+            review_product(product, actor=self.master, decision='approve', checklist=ticked)
             if status in ('LIVE', 'PAUSED'):
                 publish_product(product, actor=user)
             if status == 'PAUSED':
@@ -286,6 +291,8 @@ class Command(BaseCommand):
         }
         self._product(a, self.pickles, 'DEMO Draft Jam', 0, status='DRAFT')
         self._product(a, self.pickles, 'DEMO Spiced Chutney', 17900, status='SUBMITTED')
+        self._product(a, self.handloom, 'DEMO Chanderi Scarf', 79900, status='SUBMITTED')
+        self._product(a, self.pickles, 'DEMO Green Chilli Pickle', 16900, status='SUBMITTED')
         self._product(a, self.pickles, 'DEMO Garlic Pickle', 18900, status='NEEDS_CHANGES')
         self._product(a, self.pickles, 'DEMO Amla Candy', 15900, status='APPROVED')
         self._product(a, self.pickles, 'DEMO Unlabelled Mix', 9900, status='REJECTED')

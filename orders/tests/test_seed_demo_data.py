@@ -62,6 +62,33 @@ class SeedDemoDataTests(TestCase):
                        .values_list('status', flat=True))
         self.assertEqual(statuses, {s for s, _ in c.PRODUCT_STATUS_CHOICES})
 
+    def test_products_waiting_sent_back_rejected_and_approved_carry_their_review(self):
+        demo = Product.objects.filter(seller__user__email__endswith='@demo.graamfactory.test')
+        self.assertGreaterEqual(demo.filter(status=c.PRODUCT_SUBMITTED).count(), 3)       # the "To qualify" queue
+        sent = demo.get(status=c.PRODUCT_NEEDS_CHANGES)
+        self.assertFalse(sent.review_checklist['items']['photos'])
+        self.assertTrue(sent.rejection_reason.startswith('DEMO'))
+        rejected = demo.get(status=c.PRODUCT_REJECTED)
+        self.assertEqual(rejected.rejection_code, 'MISSING_COMPLIANCE')
+        approved = demo.get(status=c.PRODUCT_APPROVED)
+        self.assertEqual(approved.review_checklist['decision'], 'approve')
+        self.assertTrue(all(approved.review_checklist['items'].values()))
+
+    def test_the_qualify_queue_and_category_screens_render_with_the_demo_data(self):
+        from accounts.tests.base import host_header
+        from accounts.tests.helpers import sign_in_master
+        from master.tests.test_commerce import _HOST_ROOT
+        master = User.objects.create_superuser(email='seed-qualifier@example.com', password='pw12345!')
+        StaffProfile.objects.create(user=master, role=StaffProfile.SUPER_ADMIN)
+        sign_in_master(self.client, master)
+        waiting = Product.objects.filter(status=c.PRODUCT_SUBMITTED,
+                                         seller__user__email__endswith='@demo.graamfactory.test').first()
+        with override_settings(ALLOWED_HOSTS=['localhost', '127.0.0.1', _HOST_ROOT, f'.{_HOST_ROOT}']):
+            for path in ('/qualify/', f'/products/{waiting.pk}/review/', '/categories/'):
+                response = self.client.get(path, HTTP_HOST=host_header('master'))
+                self.assertEqual(response.status_code, 200, path)
+            self.assertContains(self.client.get('/qualify/', HTTP_HOST=host_header('master')), waiting.title)
+
     def test_everything_is_labelled_demo(self):
         titles = Product.objects.filter(seller__user__email__endswith='@demo.graamfactory.test').values_list('title', flat=True)
         self.assertTrue(all(t.startswith('DEMO') for t in titles))

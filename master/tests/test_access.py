@@ -84,7 +84,7 @@ class MasterAccessMatrixTests(MasterHostTestCase):
             (f'/sellers/{self.seller_profile.pk}/categories/{self.seller_category.pk}/status/',
              {'to_status': 'UNDER_REVIEW'}),
             (f'/sellers/{self.seller_profile.pk}/documents/{self.doc.pk}/review/', {'decision': 'pickup'}),
-            (f'/products/{self.product.pk}/moderate/', {'decision': 'approve'}),
+            (f'/products/{self.product.pk}/review/decide/', {'decision': 'approve'}),
             (f'/products/{self.product.pk}/activate/', {}),
             (f'/products/{self.product.pk}/stop/', {'reason': 'x'}),
         ]

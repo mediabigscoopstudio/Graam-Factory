@@ -90,7 +90,7 @@ class SellerApprovalEndToEndTests(PrivateMediaMixin, MasterHostTestCase):
         submit_product(product, actor=self.user)
 
         # 4. The master moderates, and the seller publishes.
-        response = self.master_post(f'/products/{product.pk}/moderate/', {'decision': 'approve'})
+        response = self.master_post(f'/products/{product.pk}/review/decide/', {'decision': 'approve', 'check_photos': 'on', 'check_title_description': 'on', 'check_category': 'on', 'check_price': 'on', 'check_origin_story': 'on', 'check_seller_documents': 'on', 'check_licence_details': 'on'})
         self.assertEqual(response.status_code, 302)
         product.refresh_from_db()
         self.assertEqual(product.status, c.PRODUCT_APPROVED)
@@ -191,12 +191,12 @@ class ProductModerationTests(MasterHostTestCase):
         sign_in_master(self.client, self.master)
 
     def test_needs_changes_requires_a_reason(self):
-        self.master_post(f'/products/{self.submitted.pk}/moderate/', {'decision': 'needs_changes'})
+        self.master_post(f'/products/{self.submitted.pk}/review/decide/', {'decision': 'needs_changes'})
         self.submitted.refresh_from_db()
         self.assertEqual(self.submitted.status, c.PRODUCT_SUBMITTED)
 
     def test_needs_changes_with_reason_sends_it_back(self):
-        self.master_post(f'/products/{self.submitted.pk}/moderate/',
+        self.master_post(f'/products/{self.submitted.pk}/review/decide/',
                          {'decision': 'needs_changes', 'reason': 'Photo is blurry'})
         self.submitted.refresh_from_db()
         self.assertEqual(self.submitted.status, c.PRODUCT_NEEDS_CHANGES)

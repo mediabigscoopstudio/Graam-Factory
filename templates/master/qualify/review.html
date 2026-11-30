@@ -1,0 +1,109 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Review" title=product.title subtitle="Look at everything on this page, tick what is true, then decide. Approving does not publish: the seller does that, and activation is a separate step." %}
+<div class="gf-grid gf-grid--two">
+  <div class="gf-stack">
+    <section class="gf-card" aria-labelledby="pr-heading">
+      <div class="gf-card-head"><h2 id="pr-heading">Product</h2>{% include "ui/status_chip.html" with status=product.status label=product.get_status_display %}</div>
+      <dl class="gf-dl">
+        <dt>Seller</dt><dd><a class="gf-row-link" href="{% url 'seller_detail' product.seller.pk %}">{{ product.seller.business_name|default:product.seller.user.email }}</a></dd>
+        <dt>Category</dt><dd>{{ product.category.name }} ({{ product.category.get_risk_tier_display }} risk)</dd>
+        <dt>Origin</dt><dd>{{ product.origin_village }}, {{ product.origin_district }}, {{ product.origin_state }} {{ product.origin_pincode }}</dd>
+        <dt>Maker story</dt><dd>{{ product.story|default:"— none given" }}</dd>
+        <dt>Description</dt><dd>{{ product.description|default:"— none given" }}</dd>
+        <dt>Claims</dt><dd>{{ product.claims|join:", "|default:"None" }}</dd>
+        <dt>Licence and label details</dt><dd>{{ product.regulatory_details|default:"— none given" }}</dd>
+        {% if product.rejection_reason %}<dt>Earlier note to the seller</dt><dd>{{ product.rejection_reason }}</dd>{% endif %}
+      </dl>
+    </section>
+    <section class="gf-card gf-card--flush" aria-labelledby="va-heading">
+      <div class="gf-card-head"><h2 id="va-heading">Variants and prices</h2></div>
+      <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Variants</caption>
+        <thead><tr><th scope="col">Label</th><th scope="col">SKU</th><th scope="col" class="gf-table-num">Price</th><th scope="col" class="gf-table-num">MRP</th><th scope="col">GST</th></tr></thead>
+        <tbody>{% for v in variants %}<tr><td>{{ v.label }}</td><td class="gf-mono">{{ v.sku }}</td><td class="gf-table-num">{{ v.price_paise|money }}</td><td class="gf-table-num">{{ v.mrp_paise|money }}</td><td>{{ v.gst_rate }}%</td></tr>
+        {% empty %}<tr><td colspan="5" class="gf-muted">No variants.</td></tr>{% endfor %}</tbody></table></div>
+    </section>
+    <section class="gf-card" aria-labelledby="im-heading">
+      <div class="gf-card-head"><h2 id="im-heading">Photos</h2></div>
+      {% if images %}<ul class="gf-grid" style="grid-template-columns:repeat(auto-fill,minmax(160px,1fr));">
+        {% for image in images %}<li class="gf-card" style="padding:8px;box-shadow:none;"><img src="{{ image.file.url }}" alt="{{ image.alt_text }}" style="width:100%;height:auto;display:block;"><p class="gf-muted">{{ image.alt_text }}{% if image.is_primary %} · <strong>Primary</strong>{% endif %}</p></li>{% endfor %}
+      </ul>{% else %}<p class="gf-muted">No photos.</p>{% endif %}
+    </section>
+    <section class="gf-card" aria-labelledby="dc-heading">
+      <div class="gf-card-head"><h2 id="dc-heading">Seller documents for this category</h2></div>
+      {% if requirements or missing_claims %}<ul class="gf-action-stack">
+        {% for row in requirements %}<li>{% if row.missing %}<span class="gf-chip gf-chip--pink">Missing</span>{% else %}<span class="gf-chip gf-chip--green">Approved</span>{% endif %} {{ row.requirement.document_type.label }}</li>{% endfor %}
+        {% for claim in missing_claims %}<li><span class="gf-chip gf-chip--pink">Claim missing proof</span> {{ claim }}</li>{% endfor %}
+      </ul>{% else %}<p class="gf-muted">No mandatory documents for this category.</p>{% endif %}
+    </section>
+  </div>
+
+  <div class="gf-stack">
+    {% if can_review %}
+    <section class="gf-card" aria-labelledby="ck-heading">
+      <div class="gf-card-head"><h2 id="ck-heading">Checklist</h2></div>
+      <form id="review-form" method="post" action="{% url 'product_review_submit' product.pk %}">{% csrf_token %}
+        <ul class="gf-action-stack">
+        {% for item in items %}
+          <li><label><input type="checkbox" name="check_{{ item.key }}"{% if item.ticked %} checked{% endif %}> {{ item.label }}{% if item.required %} <span class="gf-muted">(required to approve)</span>{% else %} <span class="gf-muted">(not required for this category)</span>{% endif %}</label></li>
+        {% endfor %}
+        </ul>
+        <p class="gf-muted">Approve needs every required item ticked. The seller's documents are also checked by the system.</p>
+      </form>
+      <div class="gf-btn-row">
+        <button type="button" class="gf-btn gf-btn--lime" data-gf-dialog="dlg-approve">Approve</button>
+        <button type="button" class="gf-btn gf-btn--pink" data-gf-dialog="dlg-changes">Send back for changes</button>
+        <button type="button" class="gf-btn gf-btn--ink" data-gf-dialog="dlg-reject">Reject</button>
+      </div>
+    </section>
+
+    <section class="gf-card" aria-labelledby="cat-heading">
+      <div class="gf-card-head"><h2 id="cat-heading">Wrong category?</h2></div>
+      {% if other_categories %}
+      <form method="post" action="{% url 'product_category_change' product.pk %}">{% csrf_token %}
+        <label class="gf-field" for="new-cat"><span>Move to (only categories this seller is approved for)</span>
+          <select class="gf-select" id="new-cat" name="category">{% for cat in other_categories %}<option value="{{ cat.pk }}">{{ cat.name }}</option>{% endfor %}</select></label>
+        <button class="gf-btn gf-btn--ghost" type="submit">Change category</button>
+      </form>{% else %}<p class="gf-muted">The seller is not approved for any other visible category.</p>{% endif %}
+    </section>
+    {% else %}
+    <section class="gf-card"><p>This product is {{ product.get_status_display|lower }}, so it is not waiting for review.
+      <a class="gf-row-link" href="{% url 'product_detail' product.pk %}">Open the product page</a>.</p></section>
+    {% endif %}
+
+    {% if product.review_checklist.items %}
+    <section class="gf-card" aria-labelledby="lr-heading">
+      <div class="gf-card-head"><h2 id="lr-heading">Last review</h2></div>
+      <p class="gf-muted">{{ product.review_checklist.decision }} by {{ product.review_checklist.reviewed_by }} on {{ product.moderated_at|date:"d M Y, H:i" }}{% if product.rejection_code %} · reason code {{ product.rejection_code }}{% endif %}</p>
+    </section>
+    {% endif %}
+
+    <section class="gf-card" aria-labelledby="tl-heading"><div class="gf-card-head"><h2 id="tl-heading">Timeline</h2></div>
+      <ol class="gf-timeline">{% for row in timeline %}<li><strong class="gf-mono">{{ row.action }}</strong><br><span class="gf-muted">{{ row.created_at|date:"d M Y, H:i" }} · {{ row.actor.email|default:"system" }}</span>{% if row.note %}<br>{{ row.note }}{% endif %}</li>{% empty %}<li class="gf-muted">Nothing recorded yet.</li>{% endfor %}</ol>
+    </section>
+  </div>
+</div>
+{% endblock %}
+
+{% block dialogs %}
+{% if can_review %}
+<dialog id="dlg-approve" class="gf-dialog" aria-labelledby="dlg-approve-t"><div class="gf-dialog-body">
+  <h2 id="dlg-approve-t">Approve this product?</h2>
+  <p>The checklist above is recorded with your name. The seller can then publish it.</p>
+  <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" name="decision" value="approve" form="review-form" class="gf-btn gf-btn--lime">Approve</button></div>
+</div></dialog>
+<dialog id="dlg-changes" class="gf-dialog" aria-labelledby="dlg-changes-t"><div class="gf-dialog-body">
+  <h2 id="dlg-changes-t">Send back for changes</h2>
+  <label class="gf-field" for="reason-changes"><span>What should the seller change? (required)</span><textarea class="gf-textarea" id="reason-changes" name="reason" form="review-form">{{ draft_reason }}</textarea></label>
+  <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" name="decision" value="needs_changes" form="review-form" class="gf-btn gf-btn--pink">Send back</button></div>
+</div></dialog>
+<dialog id="dlg-reject" class="gf-dialog" aria-labelledby="dlg-reject-t"><div class="gf-dialog-body">
+  <h2 id="dlg-reject-t">Reject this product</h2>
+  <label class="gf-field" for="reject-code"><span>Reason (required)</span>
+    <select class="gf-select" id="reject-code" name="reason_code" form="review-form"><option value="">Choose…</option>{% for code, label in rejection_codes %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+  <label class="gf-field" for="reject-note"><span>Note for the seller (required)</span><textarea class="gf-textarea" id="reject-note" name="reject_note" form="review-form"></textarea></label>
+  <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" name="decision" value="reject" form="review-form" class="gf-btn gf-btn--ink">Reject</button></div>
+</div></dialog>
+{% endif %}
+{% endblock %}

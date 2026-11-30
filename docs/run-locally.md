@@ -1,14 +1,14 @@
 # Run Graam Factory locally
 
-Branch: `phase2bc-stage-4-master-screens` (stacked on Phase 1, Phase 2A, and Phase 2B/2C Stages 1 to 3).
-Step 5 now runs two more migrations (`orders` 0008 and 0009), so run `migrate` again after switching branch.
+Branch: `phase2bc-master-catalogue` (stacked on Stage 4 and the onboarding branch).
+Step 5 runs more migrations than before (`orders` 0008 and 0009, `catalogue` 0003), so run `migrate` again after switching branch.
 Python 3.14, PostgreSQL, Django 6.1.
 
 ## 1. Get the branch
 ```
 cd /Volumes/Juggernut_Assist/Projects/Graamfactory/graam_factory
 git fetch origin
-git checkout phase2bc-stage-4-master-screens
+git checkout phase2bc-master-catalogue
 ```
 
 ## 2. Install
@@ -95,6 +95,18 @@ Modern browsers send `*.localhost` to 127.0.0.1. If yours does not, add this lin
    section described below.
 
 Master login is email and password only. There is no Google sign-in on the master host. Five wrong attempts lock that email and IP for 15 minutes.
+
+### Catalogue screens, all master-only
+Run `python manage.py seed_demo_data` first. Base URL `http://master.localhost:8000`.
+
+| Screen | URL | What to check |
+|---|---|---|
+| To qualify | `/qualify/` | Submitted products, oldest first; filter by seller or product name and by category; the sidebar shows how many are waiting. |
+| Review | open any product from the queue | Photos, variants and prices, story, licence details, the seller's documents, and the checklist. Approve needs every required tick (licence or label details only for categories above low risk, or products with claims). Send back needs a reason; Reject needs a reason code and a note. "Wrong category?" moves it to another category the seller is approved for. Approving does not publish: the seller publishes, and activation stays separate. |
+| Categories | `/categories/` | Tree with active / all product counts. New, rename, move (two levels at most, no cycles), reorder with the arrows, hide or show, delete. Hiding or deleting a category with active products is refused with the count. The slug cannot change once products exist. |
+
+The demo data has three products waiting, one sent back, one rejected and one approved, each with its stored checklist.
+Every change writes an audit row (`CATEGORY_*`, `PRODUCT_REVIEWED`, `PRODUCT_CATEGORY_CHANGED`) that you can see under Audit log.
 
 ### The Commerce screens (Stage 4), all master-only
 Run `python manage.py seed_demo_data` first so every state has something to look at. Base URL

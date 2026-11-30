@@ -12,7 +12,6 @@ from catalogue.services import (
     activate_product,
     missing_claim_documents,
     missing_documents,
-    moderate_product,
     stop_product,
 )
 
@@ -27,12 +26,7 @@ PRODUCTS_PER_PAGE = 25
 
 def _product_actions(product):
     """Staff actions the transition table allows from this status. Publishing is seller-only."""
-    if product.status == c.PRODUCT_SUBMITTED:
-        return [
-            {'key': 'approve', 'label': 'Approve product', 'tone': 'lime', 'reason': False},
-            {'key': 'needs_changes', 'label': 'Send back for changes', 'tone': 'pink', 'reason': True},
-            {'key': 'reject', 'label': 'Reject product', 'tone': 'ink', 'reason': True},
-        ]
+    # A submitted product is decided on the review page, with the checklist. There is no shortcut here.
     if product.status == c.PRODUCT_PAUSED:
         return [{'key': 'activate', 'label': 'Activate (make active)', 'tone': 'lime', 'reason': False}]
     if product.status == c.PRODUCT_LIVE:
@@ -86,29 +80,6 @@ def product_detail_view(request, pk):
 
 def _product_redirect(pk):
     return redirect(reverse('product_detail', args=[pk]))
-
-
-@master_required
-@require_POST
-def product_moderate_view(request, pk):
-    product = get_object_or_404(Product, pk=pk)
-    decision = request.POST.get('decision', '')
-    decisions = {'approve': c.PRODUCT_APPROVED, 'needs_changes': c.PRODUCT_NEEDS_CHANGES, 'reject': c.PRODUCT_REJECTED}
-    if decision not in decisions:
-        messages.error(request, 'Unknown moderation decision.')
-        return _product_redirect(pk)
-    reason_needed = decision in ('needs_changes', 'reject')
-    form = ReasonForm(request.POST, reason_required=reason_needed, label='Reason for the seller')
-    if not form.is_valid():
-        messages.error(request, 'A reason for the seller is required.')
-        return _product_redirect(pk)
-    try:
-        moderate_product(product, actor=request.user, decision=decisions[decision],
-                         reason=form.cleaned_data['reason'], request=request)
-        messages.success(request, f'Product is now {dict(c.PRODUCT_STATUS_CHOICES)[decisions[decision]]}.')
-    except (PermissionDenied, ValidationError) as error:
-        messages.error(request, _message_text(error))
-    return _product_redirect(pk)
 
 
 @master_required

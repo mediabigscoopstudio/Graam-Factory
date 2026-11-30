@@ -1,0 +1,22 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Catalogue" title="To qualify" subtitle="Products sellers have submitted, oldest first. Open one to check it and decide." %}
+<div class="gf-card gf-card--flush">
+  <form class="gf-filters" method="get" role="search" aria-label="Filter the queue">
+    {% include "ui/form_field.html" with field=form.q %}
+    {% include "ui/form_field.html" with field=form.category %}
+    <div class="gf-filter-actions"><button class="gf-btn gf-btn--lime" type="submit">Apply</button></div>
+  </form>
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Products waiting to be qualified</caption>
+    <thead><tr><th scope="col">Product</th><th scope="col">Seller</th><th scope="col">Category</th><th scope="col">Waiting</th><th scope="col"><span class="sr-only">Review</span></th></tr></thead>
+    <tbody>{% for product in page_obj %}<tr>
+      <td><a class="gf-row-link" href="{% url 'product_review' product.pk %}">{{ product.title }}</a></td>
+      <td>{{ product.seller.business_name|default:product.seller.user.email }}</td>
+      <td>{{ product.category.name }}</td>
+      <td>{{ product.submitted_at|age }}</td>
+      <td><a class="gf-btn gf-btn--small gf-btn--lime" href="{% url 'product_review' product.pk %}">Review</a></td></tr>
+    {% empty %}<tr><td colspan="5">{% include "ui/empty_state.html" with title="Nothing to qualify" body="No submitted products match." %}</td></tr>{% endfor %}</tbody></table></div>
+  {% include "ui/pagination.html" with page_obj=page_obj query=query %}
+</div>
+{% endblock %}

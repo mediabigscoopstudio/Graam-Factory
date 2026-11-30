@@ -10,7 +10,7 @@ from .models import (
     ProductImage,
     ProductVariant,
 )
-from .services import activate_product, moderate_product, stop_product
+from .services import activate_product, stop_product
 
 
 @admin.register(DocumentType)
@@ -73,8 +73,7 @@ class ProductImageInline(admin.TabularInline):
 class ProductAdmin(admin.ModelAdmin):
     """Admins verify and show or hide products. They never edit product content.
 
-    Allowed here: moderation decisions (approve, needs changes, reject),
-    activate (paused to active) and stop (active to paused). Everything else is read-only.
+    Allowed here: activate (paused to active) and stop (active to paused). Everything else is read-only.
     """
 
     list_display = ['title', 'seller', 'category', 'status', 'live_at', 'updated_at']
@@ -82,12 +81,7 @@ class ProductAdmin(admin.ModelAdmin):
     search_fields = ['title', 'seller__user__email']
     readonly_fields = [f.name for f in Product._meta.fields]
     inlines = [ProductVariantInline, ProductImageInline]
-    actions = ['approve_for_listing', 'activate_products', 'stop_products']
-
-    @admin.action(description='Approve selected products (verification)')
-    def approve_for_listing(self, request, queryset):
-        self._run(request, queryset, lambda p: moderate_product(
-            p, actor=request.user, decision=c.PRODUCT_APPROVED, request=request), 'approved')
+    actions = ['activate_products', 'stop_products']
 
     @admin.action(description='Activate selected products (paused to active)')
     def activate_products(self, request, queryset):

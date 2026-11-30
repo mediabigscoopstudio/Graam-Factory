@@ -3,7 +3,7 @@ from django.urls import path
 
 from accounts.views import unauthorized_view
 
-from . import audit_views, commerce_views as cv, documents, products, sellers, views
+from . import audit_views, categories, commerce_views as cv, documents, products, qualify, sellers, views
 
 urlpatterns = [
     # Must come before the admin include. Admin login is not a second, unthrottled login path.
@@ -27,7 +27,17 @@ urlpatterns = [
 
     path('products/', products.product_list_view, name='products_list'),
     path('products/<int:pk>/', products.product_detail_view, name='product_detail'),
-    path('products/<int:pk>/moderate/', products.product_moderate_view, name='product_moderate'),
+    path('products/<int:pk>/review/', qualify.product_review_view, name='product_review'),
+    path('products/<int:pk>/review/decide/', qualify.product_review_submit_view, name='product_review_submit'),
+    path('products/<int:pk>/category/', qualify.product_category_change_view, name='product_category_change'),
+    path('qualify/', qualify.qualify_queue_view, name='qualify_queue'),
+    path('categories/', categories.categories_list_view, name='categories_list'),
+    path('categories/new/', categories.category_create_view, name='category_create'),
+    path('categories/<int:pk>/rename/', categories.category_rename_view, name='category_rename'),
+    path('categories/<int:pk>/move/', categories.category_move_view, name='category_move'),
+    path('categories/<int:pk>/reorder/', categories.category_reorder_view, name='category_reorder'),
+    path('categories/<int:pk>/visibility/', categories.category_visibility_view, name='category_visibility'),
+    path('categories/<int:pk>/delete/', categories.category_delete_view, name='category_delete'),
     path('products/<int:pk>/activate/', products.product_activate_view, name='product_activate'),
     path('products/<int:pk>/stop/', products.product_stop_view, name='product_stop'),
 

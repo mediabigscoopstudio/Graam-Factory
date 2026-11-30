@@ -80,7 +80,10 @@
 
     <section class="gf-card" aria-labelledby="decision-heading">
       <div class="gf-card-head"><h2 id="decision-heading">Decision</h2></div>
-      {% if actions %}
+      {% if product.status == "SUBMITTED" %}
+      <p>This product is waiting for qualification.</p>
+      <a class="gf-btn gf-btn--lime" href="{% url 'product_review' product.pk %}">Open the review</a>
+      {% elif actions %}
       <div class="gf-action-stack">
         {% for action in actions %}
         <div class="gf-action">
@@ -119,11 +122,7 @@
 
 {% block dialogs %}
 {% for action in actions %}
-  {% if action.key == "approve" %}
-  <form id="form-prod-{{ action.key }}" method="post" action="{% url 'product_moderate' product.pk %}">{% csrf_token %}<input type="hidden" name="decision" value="approve"></form>
-  {% elif action.key == "needs_changes" or action.key == "reject" %}
-  <form id="form-prod-{{ action.key }}" method="post" action="{% url 'product_moderate' product.pk %}">{% csrf_token %}<input type="hidden" name="decision" value="{{ action.key }}"></form>
-  {% elif action.key == "activate" %}
+  {% if action.key == "activate" %}
   <form id="form-prod-{{ action.key }}" method="post" action="{% url 'product_activate' product.pk %}">{% csrf_token %}</form>
   {% elif action.key == "stop" %}
   <form id="form-prod-{{ action.key }}" method="post" action="{% url 'product_stop' product.pk %}">{% csrf_token %}</form>

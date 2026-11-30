@@ -136,6 +136,13 @@ class Product(models.Model):
         db_index=True,
     )
     rejection_reason = models.TextField(blank=True)
+    rejection_code = models.CharField(max_length=30, blank=True, help_text='Why a rejected product was rejected.')
+    review_checklist = models.JSONField(
+        default=dict, blank=True,
+        help_text='The last review: which checks were ticked, the decision, who decided and when.')
+    regulatory_details = models.TextField(
+        blank=True,
+        help_text='Licence number and label details for regulated items (food, cosmetics, kids). Shown to the reviewer.')
     moderated_by = models.ForeignKey(
         'accounts.User',
         null=True,

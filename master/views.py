@@ -105,13 +105,13 @@ def logout_view(request):
 def dashboard_view(request):
     data = selectors.overview_context()
     sellers_url = reverse_url('sellers_list')
-    products_url = reverse_url('products_list')
+    products_url = reverse_url('qualify_queue')
     data['status_cards'] = [
         {'label': label, 'count': count, 'href': f'{sellers_url}?status={code}'}
         for code, label, count in data.pop('sellers_by_status')
     ]
     data['waiting_href'] = f'{sellers_url}?queue=waiting'
-    data['products_href'] = f'{products_url}?status=SUBMITTED'
+    data['products_href'] = products_url
     data['suspended_href'] = f'{sellers_url}?status=SUSPENDED'
     data['waiting_hint'] = _oldest_hint(data['waiting_sellers_oldest'])
     data['products_hint'] = _oldest_hint(data['waiting_products_oldest'])

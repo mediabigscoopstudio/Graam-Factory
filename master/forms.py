@@ -94,3 +94,9 @@ class StatusFilterForm(GFForm):
         super().__init__(*args, **kwargs)
         self.fields['status'].choices = [('', 'All statuses')] + list(choices)
         self.fields['q'].label = search_label
+
+
+class QualifyFilterForm(GFForm):
+    q = forms.CharField(required=False, label='Seller or product', max_length=120)
+    category = forms.ModelChoiceField(required=False, queryset=Category.objects.order_by('name'),
+                                      label='Category', empty_label='All categories')

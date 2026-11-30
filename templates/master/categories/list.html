@@ -1,0 +1,89 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Catalogue" title="Categories" subtitle="Two levels at most. A category with active products cannot be hidden or deleted until they are moved. Every change is in the audit log." %}
+
+<section class="gf-card" aria-labelledby="new-heading">
+  <div class="gf-card-head"><h2 id="new-heading">New category</h2></div>
+  <form method="post" action="{% url 'category_create' %}" class="gf-filters">
+    {% csrf_token %}
+    <label class="gf-field" for="new-name"><span>Name</span><input class="gf-input" id="new-name" name="name" maxlength="120" required></label>
+    <label class="gf-field" for="new-parent"><span>Under</span>
+      <select class="gf-select" id="new-parent" name="parent"><option value="">Top level</option>{% for top in top_level %}<option value="{{ top.pk }}">{{ top.name }}</option>{% endfor %}</select></label>
+    <label class="gf-field" for="new-risk"><span>Risk</span>
+      <select class="gf-select" id="new-risk" name="risk_tier">{% for code, label in risk_choices %}<option value="{{ code }}">{{ label }}</option>{% endfor %}</select></label>
+    <label class="gf-field" for="new-slug"><span>Slug (optional)</span><input class="gf-input" id="new-slug" name="slug" maxlength="140" placeholder="made from the name"></label>
+    <div class="gf-filter-actions"><button class="gf-btn gf-btn--lime" type="submit">Create</button></div>
+  </form>
+</section>
+
+<div class="gf-card gf-card--flush" style="margin-top:16px;">
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Category tree</caption>
+    <thead><tr><th scope="col">Category</th><th scope="col">Slug</th><th scope="col">Risk</th><th scope="col" class="gf-table-num">Active / all products</th><th scope="col">Shown</th><th scope="col">Actions</th></tr></thead>
+    <tbody>
+    {% for row in rows %}{% with cat=row.category %}
+      <tr>
+        <td style="padding-left:{{ row.depth|add:1 }}rem;">{% if row.depth %}↳ {% endif %}<strong>{{ cat.name }}</strong></td>
+        <td class="gf-mono">{{ cat.slug }}</td>
+        <td>{{ cat.get_risk_tier_display }}</td>
+        <td class="gf-table-num">{{ row.live }} / {{ row.products }}</td>
+        <td>{% if cat.is_active %}<span class="gf-chip gf-chip--green">Shown</span>{% else %}<span class="gf-chip gf-chip--dashed">Hidden</span>{% endif %}</td>
+        <td>
+          <div class="gf-btn-row">
+            <form class="gf-form-inline" method="post" action="{% url 'category_reorder' cat.pk %}">{% csrf_token %}<input type="hidden" name="direction" value="up"><button class="gf-btn gf-btn--small gf-btn--ghost" type="submit" aria-label="Move {{ cat.name }} up"{% if row.is_first %} disabled{% endif %}>↑</button></form>
+            <form class="gf-form-inline" method="post" action="{% url 'category_reorder' cat.pk %}">{% csrf_token %}<input type="hidden" name="direction" value="down"><button class="gf-btn gf-btn--small gf-btn--ghost" type="submit" aria-label="Move {{ cat.name }} down"{% if row.is_last %} disabled{% endif %}>↓</button></form>
+            <button type="button" class="gf-btn gf-btn--small gf-btn--ghost" data-gf-dialog="dlg-rename-{{ cat.pk }}">Rename</button>
+            <button type="button" class="gf-btn gf-btn--small gf-btn--ghost" data-gf-dialog="dlg-move-{{ cat.pk }}">Move</button>
+            {% if cat.is_active %}<button type="button" class="gf-btn gf-btn--small gf-btn--pink" data-gf-dialog="dlg-hide-{{ cat.pk }}">Hide</button>
+            {% else %}<form class="gf-form-inline" method="post" action="{% url 'category_visibility' cat.pk %}">{% csrf_token %}<input type="hidden" name="visible" value="1"><button class="gf-btn gf-btn--small gf-btn--lime" type="submit">Show</button></form>{% endif %}
+            <button type="button" class="gf-btn gf-btn--small gf-btn--ink" data-gf-dialog="dlg-delete-{{ cat.pk }}">Delete</button>
+          </div>
+        </td>
+      </tr>
+    {% endwith %}{% empty %}
+      <tr><td colspan="6">{% include "ui/empty_state.html" with title="No categories" body="Create the first one above." %}</td></tr>
+    {% endfor %}
+    </tbody></table></div>
+</div>
+
+<section class="gf-card" aria-labelledby="tl-heading" style="margin-top:16px;">
+  <div class="gf-card-head"><h2 id="tl-heading">Recent category changes</h2></div>
+  <ol class="gf-timeline">{% for row in timeline %}<li><strong class="gf-mono">{{ row.action }}</strong><br><span class="gf-muted">{{ row.created_at|date:"d M Y, H:i" }} · {{ row.actor.email|default:"system" }}</span></li>{% empty %}<li class="gf-muted">Nothing yet.</li>{% endfor %}</ol>
+</section>
+{% endblock %}
+
+{% block dialogs %}
+{% for row in rows %}{% with cat=row.category %}
+<dialog id="dlg-rename-{{ cat.pk }}" class="gf-dialog" aria-labelledby="dlg-rename-{{ cat.pk }}-t">
+  <form method="post" action="{% url 'category_rename' cat.pk %}" class="gf-dialog-body">{% csrf_token %}
+    <h2 id="dlg-rename-{{ cat.pk }}-t">Rename {{ cat.name }}</h2>
+    <label class="gf-field" for="rn-{{ cat.pk }}"><span>Name</span><input class="gf-input" id="rn-{{ cat.pk }}" name="name" value="{{ cat.name }}" maxlength="120" required></label>
+    <label class="gf-field" for="rs-{{ cat.pk }}"><span>Slug{% if row.products %} (fixed: this category has products){% endif %}</span><input class="gf-input" id="rs-{{ cat.pk }}" name="slug" value="{{ cat.slug }}"{% if row.products %} readonly{% endif %}></label>
+    <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" class="gf-btn gf-btn--lime">Save</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-move-{{ cat.pk }}" class="gf-dialog" aria-labelledby="dlg-move-{{ cat.pk }}-t">
+  <form method="post" action="{% url 'category_move' cat.pk %}" class="gf-dialog-body">{% csrf_token %}
+    <h2 id="dlg-move-{{ cat.pk }}-t">Move {{ cat.name }}</h2>
+    {% if row.has_children %}<p>This category has sub-categories, so it stays at the top level.</p>{% else %}
+    <label class="gf-field" for="mv-{{ cat.pk }}"><span>Put it under</span>
+      <select class="gf-select" id="mv-{{ cat.pk }}" name="parent"><option value="">Top level</option>{% for target in row.move_targets %}<option value="{{ target.pk }}"{% if cat.parent_id == target.pk %} selected{% endif %}>{{ target.name }}</option>{% endfor %}</select></label>{% endif %}
+    <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button>{% if not row.has_children %}<button type="submit" class="gf-btn gf-btn--lime">Move</button>{% endif %}</div>
+  </form>
+</dialog>
+<dialog id="dlg-hide-{{ cat.pk }}" class="gf-dialog" aria-labelledby="dlg-hide-{{ cat.pk }}-t">
+  <form method="post" action="{% url 'category_visibility' cat.pk %}" class="gf-dialog-body">{% csrf_token %}<input type="hidden" name="visible" value="0">
+    <h2 id="dlg-hide-{{ cat.pk }}-t">Hide {{ cat.name }}?</h2>
+    <p>Sellers cannot add new products to a hidden category.{% if row.live %} <strong>{{ row.live }} active product(s) are in it, so this will be refused until they are moved.</strong>{% endif %}</p>
+    <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" class="gf-btn gf-btn--pink">Hide</button></div>
+  </form>
+</dialog>
+<dialog id="dlg-delete-{{ cat.pk }}" class="gf-dialog" aria-labelledby="dlg-delete-{{ cat.pk }}-t">
+  <form method="post" action="{% url 'category_delete' cat.pk %}" class="gf-dialog-body">{% csrf_token %}
+    <h2 id="dlg-delete-{{ cat.pk }}-t">Delete {{ cat.name }}?</h2>
+    <p>Only an empty category can be deleted. It is refused if it has products, sub-categories or sellers approved for it. This cannot be undone.</p>
+    <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" class="gf-btn gf-btn--ink">Delete</button></div>
+  </form>
+</dialog>
+{% endwith %}{% endfor %}
+{% endblock %}
