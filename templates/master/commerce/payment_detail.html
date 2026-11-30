@@ -1,0 +1,44 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Payment" title=payment.order.number subtitle="Read-only." %}
+<div class="gf-grid gf-grid--two">
+  <div class="gf-stack">
+    <section class="gf-card" aria-labelledby="p-heading">
+      <div class="gf-card-head"><h2 id="p-heading">Payment</h2>{% include "master/commerce/_rzp.html" with status=payment.status label=payment.get_status_display rzp=rzp_status %}</div>
+      <dl class="gf-dl">
+        <dt>Order</dt><dd><a class="gf-row-link gf-mono" href="{% url 'order_detail' payment.order.pk %}">{{ payment.order.number }}</a></dd>
+        <dt>Amount</dt><dd>{{ payment.amount_paise|money }}</dd>
+        <dt>Method</dt><dd>{{ payment.method|default:"—" }}</dd>
+        <dt>Razorpay order</dt><dd class="gf-mono">{{ payment.razorpay_order_id }}</dd>
+        <dt>Razorpay payment</dt><dd class="gf-mono">{{ payment.razorpay_payment_id|default:"—" }}</dd>
+        <dt>Captured</dt><dd>{% if payment.captured_at %}{{ payment.captured_at|date:"d M Y, H:i" }}{% else %}Not captured{% endif %}</dd>
+        {% if payment.failure_code %}<dt>Failure</dt><dd>{{ payment.failure_code }}: {{ payment.failure_description }}</dd>{% endif %}
+      </dl>
+    </section>
+    <section class="gf-card gf-card--flush" aria-labelledby="r-heading">
+      <div class="gf-card-head"><h2 id="r-heading">Refunds on this payment</h2></div>
+      <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Refunds</caption>
+        <thead><tr><th scope="col">Refund</th><th scope="col">Status</th><th scope="col" class="gf-table-num">Amount</th></tr></thead>
+        <tbody>{% for refund in refunds %}<tr>
+          <td><a class="gf-row-link" href="{% url 'refund_detail' refund.pk %}">{{ refund.created_at|date:"d M Y, H:i" }}</a></td>
+          <td>{% include "master/commerce/_rzp.html" with status=refund.status label=refund.get_status_display rzp=refund.rzp_status %}</td>
+          <td class="gf-table-num">{{ refund.amount_paise|money }}</td></tr>
+        {% empty %}<tr><td colspan="3" class="gf-muted">No refunds.</td></tr>{% endfor %}</tbody></table></div>
+    </section>
+    <section class="gf-card" aria-labelledby="t-heading"><div class="gf-card-head"><h2 id="t-heading">Timeline</h2></div>{% include "master/commerce/_timeline.html" %}</section>
+  </div>
+  <div class="gf-stack">
+    <section class="gf-card gf-card--flush" aria-labelledby="w-heading">
+      <div class="gf-card-head"><h2 id="w-heading">Webhook events received</h2></div>
+      <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Webhook events for this payment</caption>
+        <thead><tr><th scope="col">Event</th><th scope="col">Status</th><th scope="col">Received</th></tr></thead>
+        <tbody>{% for event in events %}<tr>
+          <td><a class="gf-row-link gf-mono" href="{% url 'webhook_detail' event.pk %}">{{ event.event_type }}</a></td>
+          <td>{% include "ui/status_chip.html" with status=event.status label=event.get_status_display %}</td>
+          <td>{{ event.received_at|date:"d M H:i" }}</td></tr>
+        {% empty %}<tr><td colspan="3" class="gf-muted">No webhook received for this payment.</td></tr>{% endfor %}</tbody></table></div>
+    </section>
+  </div>
+</div>
+{% endblock %}

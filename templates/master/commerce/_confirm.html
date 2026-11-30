@@ -1,0 +1,23 @@
+{% comment %}A button that opens a confirmation dialog, which posts to `url`.
+Params: id, url, button, tone (lime|pink|ink|green), title, body (must state the amount), confirm_label,
+retype (true to make the master type the amount again), next (optional page to return to), small.
+{% endcomment %}
+<button type="button" class="gf-btn gf-btn--{{ tone|default:'lime' }}{% if small %} gf-btn--small{% endif %}" data-gf-dialog="{{ id }}">{{ button }}</button>
+<dialog id="{{ id }}" class="gf-dialog" aria-labelledby="{{ id }}-title">
+  <form method="post" action="{{ url }}" class="gf-dialog-body">
+    {% csrf_token %}
+    {% if next %}<input type="hidden" name="next" value="{{ next }}">{% endif %}
+    <h2 id="{{ id }}-title">{{ title }}</h2>
+    <p>{{ body }}</p>
+    {% if retype %}
+    <label class="gf-field" for="{{ id }}-amount">
+      <span>Type the amount again to confirm (in rupees)</span>
+      <input class="gf-input" id="{{ id }}-amount" name="confirm_amount" inputmode="decimal" autocomplete="off" required>
+    </label>
+    {% endif %}
+    <div class="gf-dialog-actions">
+      <button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button>
+      <button type="submit" class="gf-btn gf-btn--{{ tone|default:'lime' }}">{{ confirm_label|default:button }}</button>
+    </div>
+  </form>
+</dialog>

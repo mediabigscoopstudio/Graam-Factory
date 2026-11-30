@@ -1,0 +1,33 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Commerce" title="Orders" subtitle="Read-only. Each order shows our status and, for the seller parts, where fulfilment is." %}
+<div class="gf-card gf-card--flush">
+  <form class="gf-filters" method="get" role="search" aria-label="Filter orders">
+    {% include "ui/form_field.html" with field=form.q %}
+    {% include "ui/form_field.html" with field=form.status %}
+    {% include "ui/form_field.html" with field=form.seller_status %}
+    <div class="gf-filter-actions"><button class="gf-btn gf-btn--lime" type="submit">Apply</button></div>
+  </form>
+  <div class="gf-table-wrap">
+    <table class="gf-table">
+      <caption class="sr-only">Orders</caption>
+      <thead><tr><th scope="col">Order</th><th scope="col">Customer</th><th scope="col">Status</th><th scope="col" class="gf-table-num">Total</th><th scope="col">Placed</th></tr></thead>
+      <tbody>
+        {% for order in page_obj %}
+        <tr>
+          <td><a class="gf-row-link gf-mono" href="{% url 'order_detail' order.pk %}">{{ order.number }}</a></td>
+          <td>{{ order.customer.email }}</td>
+          <td>{% include "ui/status_chip.html" with status=order.status label=order.get_status_display %}</td>
+          <td class="gf-table-num">{{ order.total_paise|money }}</td>
+          <td>{{ order.placed_at|date:"d M Y, H:i" }}</td>
+        </tr>
+        {% empty %}
+        <tr><td colspan="5">{% include "ui/empty_state.html" with title="No orders match" body="Try another status." %}</td></tr>
+        {% endfor %}
+      </tbody>
+    </table>
+  </div>
+  {% include "ui/pagination.html" with page_obj=page_obj query=query %}
+</div>
+{% endblock %}

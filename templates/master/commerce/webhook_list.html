@@ -1,0 +1,26 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Commerce" title="Webhooks" subtitle="Every event Razorpay sent us. Failed ones can be retried; the retry only re-runs our handler." %}
+<div class="gf-grid gf-grid--stats">
+  {% include "ui/stat_card.html" with label="Failed" value=counts.FAILED|default:0 tone="pink" href="?status=FAILED" %}
+  {% include "ui/stat_card.html" with label="Needs review" value=counts.NEEDS_REVIEW|default:0 tone="pink" href="?status=NEEDS_REVIEW" %}
+  {% include "ui/stat_card.html" with label="Processed" value=counts.PROCESSED|default:0 tone="green" href="?status=PROCESSED" %}
+</div>
+<div class="gf-card gf-card--flush" style="margin-top:16px;">
+  <form class="gf-filters" method="get" role="search" aria-label="Filter webhooks">
+    {% include "ui/form_field.html" with field=form.q %}
+    {% include "ui/form_field.html" with field=form.status %}
+    <div class="gf-filter-actions"><button class="gf-btn gf-btn--lime" type="submit">Apply</button></div>
+  </form>
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Webhook events</caption>
+    <thead><tr><th scope="col">Event</th><th scope="col">Status</th><th scope="col">Tries</th><th scope="col">Received</th><th scope="col">Action</th></tr></thead>
+    <tbody>{% for event in page_obj %}<tr>
+      <td><a class="gf-row-link gf-mono" href="{% url 'webhook_detail' event.pk %}">{{ event.event_type|default:"(no type)" }}</a></td>
+      <td>{% include "ui/status_chip.html" with status=event.status label=event.get_status_display %}</td>
+      <td>{{ event.attempts }}</td><td>{{ event.received_at|date:"d M Y, H:i" }}</td>
+      <td>{% if event.status == "FAILED" %}{% include "master/commerce/_confirm.html" with id=event.dlg url=event.retry_url button="Retry" tone="lime" small=True title="Retry this event?" body="The stored event is processed again. Nothing is sent to Razorpay." confirm_label="Retry" next=here %}{% endif %}</td></tr>
+    {% empty %}<tr><td colspan="5">{% include "ui/empty_state.html" with title="No events" body="Nothing received yet." %}</td></tr>{% endfor %}</tbody></table></div>
+  {% include "ui/pagination.html" with page_obj=page_obj query=query %}
+</div>
+{% endblock %}

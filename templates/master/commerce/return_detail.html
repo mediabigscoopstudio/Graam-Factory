@@ -1,0 +1,81 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Return" title=rr.seller_order.order.number subtitle="Check it, then approve (all or part), reject, or complete the refund." %}
+<div class="gf-grid gf-grid--two">
+  <div class="gf-stack">
+    <section class="gf-card" aria-labelledby="rr-heading">
+      <div class="gf-card-head"><h2 id="rr-heading">Request</h2>{% include "ui/status_chip.html" with status=rr.status label=rr.get_status_display %}</div>
+      <dl class="gf-dl">
+        <dt>Order</dt><dd><a class="gf-row-link gf-mono" href="{% url 'order_detail' rr.seller_order.order.pk %}">{{ rr.seller_order.order.number }}</a></dd>
+        <dt>Seller</dt><dd>{{ rr.seller_order.seller.business_name|default:rr.seller_order.seller.user.email }}</dd>
+        <dt>Customer</dt><dd>{{ rr.requested_by.email }}</dd>
+        <dt>Reason</dt><dd>{{ rr.get_reason_code_display }}</dd>
+        <dt>Customer's note</dt><dd>{{ rr.customer_note|default:"—" }}</dd>
+        <dt>Decision</dt><dd>{% if rr.decided_at %}{{ rr.decided_by.email }} on {{ rr.decided_at|date:"d M Y, H:i" }}: {{ rr.decision_note|default:"no note" }}{% else %}Not decided{% endif %}</dd>
+        {% if rr.approved_amount_paise is not None %}<dt>Approved amount</dt><dd><strong>{{ rr.approved_amount_paise|money }}</strong></dd>{% endif %}
+      </dl>
+    </section>
+    <section class="gf-card gf-card--flush" aria-labelledby="it-heading">
+      <div class="gf-card-head"><h2 id="it-heading">Asked for and approved</h2></div>
+      <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Returned items</caption>
+        <thead><tr><th scope="col">Item</th><th scope="col" class="gf-table-num">Asked</th><th scope="col" class="gf-table-num">Approved</th></tr></thead>
+        <tbody>{% for item, quantity in requested %}<tr><td>{{ item.product_title }}</td><td class="gf-table-num">{{ quantity }}</td>
+          <td class="gf-table-num">{% for a_item, a_quantity in approved %}{% if a_item.pk == item.pk %}{{ a_quantity }}{% endif %}{% empty %}—{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+    </section>
+    <section class="gf-card" aria-labelledby="ck-heading">
+      <div class="gf-card-head"><h2 id="ck-heading">Check notes</h2></div>
+      <ol class="gf-timeline">{% for check in checks %}<li>{{ check.note }}<br><span class="gf-muted">{{ check.checked_by.email }} · {{ check.created_at|date:"d M Y, H:i" }}</span></li>{% empty %}<li class="gf-muted">No check yet.</li>{% endfor %}</ol>
+    </section>
+    <section class="gf-card" aria-labelledby="tl-heading"><div class="gf-card-head"><h2 id="tl-heading">Timeline</h2></div>{% include "master/commerce/_timeline.html" %}</section>
+  </div>
+
+  <div class="gf-stack">
+    {% if can_check %}
+    <section class="gf-card" aria-labelledby="cn-heading">
+      <div class="gf-card-head"><h2 id="cn-heading">Add a check note</h2></div>
+      <form method="post" action="{% url 'return_check' rr.pk %}">{% csrf_token %}
+        <label class="gf-field" for="check-note"><span>What you found (required)</span><textarea class="gf-textarea" id="check-note" name="note" required></textarea></label>
+        <button class="gf-btn gf-btn--lime" type="submit">Save note</button>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if can_approve %}
+    <section class="gf-card" aria-labelledby="ap-heading">
+      <div class="gf-card-head"><h2 id="ap-heading">Approve</h2></div>
+      <form method="post" action="{% url 'return_approve' rr.pk %}">{% csrf_token %}
+        <p class="gf-muted">Approve everything asked for, or set a quantity per line (0 leaves a line out).</p>
+        <label><input type="radio" name="mode" value="all" checked> Approve all lines</label><br>
+        <label><input type="radio" name="mode" value="partial"> Approve only these quantities</label>
+        {% for item, quantity in requested %}
+        <label class="gf-field" for="qty-{{ item.pk }}"><span>{{ item.product_title }} (asked for {{ quantity }})</span>
+          <input class="gf-input" id="qty-{{ item.pk }}" name="qty_{{ item.pk }}" type="number" min="0" max="{{ quantity }}" value="{{ quantity }}"></label>
+        {% endfor %}
+        <label class="gf-field" for="ap-note"><span>Note</span><textarea class="gf-textarea" id="ap-note" name="note"></textarea></label>
+        <button class="gf-btn gf-btn--lime" type="submit">Approve</button>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if can_decide %}
+    <section class="gf-card" aria-labelledby="rj-heading">
+      <div class="gf-card-head"><h2 id="rj-heading">Reject</h2></div>
+      <form method="post" action="{% url 'return_reject' rr.pk %}">{% csrf_token %}
+        <label class="gf-field" for="rj-reason"><span>Reason for the customer (required)</span><textarea class="gf-textarea" id="rj-reason" name="reason" required></textarea></label>
+        <button class="gf-btn gf-btn--ink" type="submit">Reject return</button>
+      </form>
+    </section>
+    {% endif %}
+
+    {% if can_refund %}
+    <section class="gf-card" aria-labelledby="rf-heading">
+      <div class="gf-card-head"><h2 id="rf-heading">Refund</h2></div>
+      <p>Refund {{ refund_amount|money }} to the customer.{% if refund %} A refund for this return already exists ({{ refund.get_status_display|lower }}); pressing the button resumes it.{% endif %}</p>
+      {% include "master/commerce/_confirm.html" with id="dlg-complete" url=complete_url button="Complete refund" tone="pink" title="Refund this return?" body=complete_body confirm_label="Refund now" retype=needs_retype %}
+      {% if needs_retype %}<p class="gf-muted">You will be asked to type the amount again.</p>{% endif %}
+    </section>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

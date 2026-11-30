@@ -71,3 +71,26 @@ class AuditFilterForm(GFForm):
     target = forms.CharField(required=False, label='Object type', max_length=64)
     date_from = forms.DateField(required=False, label='From', widget=forms.DateInput(attrs={'type': 'date'}))
     date_to = forms.DateField(required=False, label='To', widget=forms.DateInput(attrs={'type': 'date'}))
+
+
+class OrderFilterForm(GFForm):
+    q = forms.CharField(required=False, label='Order number, customer or seller', max_length=120)
+    status = forms.ChoiceField(required=False, label='Order status', choices=[])
+    seller_status = forms.ChoiceField(required=False, label='A seller part is', choices=[])
+
+    def __init__(self, *args, **kwargs):
+        from orders.models import Order, SellerOrder
+        super().__init__(*args, **kwargs)
+        self.fields['status'].choices = [('', 'Any')] + list(Order.STATUS_CHOICES)
+        self.fields['seller_status'].choices = [('', 'Any')] + list(SellerOrder.STATUS_CHOICES)
+
+
+class StatusFilterForm(GFForm):
+    """A status dropdown and a search box. The view sets the choices and the search label."""
+    q = forms.CharField(required=False, label='Search', max_length=120)
+    status = forms.ChoiceField(required=False, label='Status', choices=[])
+
+    def __init__(self, *args, choices=(), search_label='Search', **kwargs):
+        super().__init__(*args, **kwargs)
+        self.fields['status'].choices = [('', 'All statuses')] + list(choices)
+        self.fields['q'].label = search_label

@@ -1,0 +1,81 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Order" title=order.number subtitle="Read-only. Money actions are on the refund, return and Needs attention screens." %}
+<div class="gf-grid gf-grid--two">
+  <div class="gf-stack">
+    <section class="gf-card" aria-labelledby="order-heading">
+      <div class="gf-card-head"><h2 id="order-heading">Order</h2>{% include "master/commerce/_rzp.html" with status=order.status label=order.get_status_display rzp=rzp_order_status %}</div>
+      <dl class="gf-dl">
+        <dt>Customer</dt><dd>{{ order.customer.email }}</dd>
+        <dt>Placed</dt><dd>{{ order.placed_at|date:"d M Y, H:i" }}</dd>
+        <dt>Paid</dt><dd>{% if order.paid_at %}{{ order.paid_at|date:"d M Y, H:i" }}{% else %}Not yet{% endif %}</dd>
+        <dt>Items</dt><dd>{{ order.subtotal_paise|money }}</dd>
+        <dt>Seller discounts</dt><dd>−{{ order.seller_discount_paise|money }}</dd>
+        <dt>Platform discount</dt><dd>−{{ order.platform_discount_paise|money }}</dd>
+        <dt>Shipping</dt><dd>{{ order.shipping_paise|money }}</dd>
+        <dt>Buyer fee</dt><dd>{{ order.buyer_fee_paise|money }}</dd>
+        <dt>Customer paid</dt><dd><strong>{{ order.total_paise|money }}</strong></dd>
+        <dt>Razorpay order</dt><dd class="gf-mono">{{ order.razorpay_order_id|default:"—" }}</dd>
+        <dt>Ledger</dt><dd><a class="gf-row-link" href="{{ ledger_url }}">Postings and the balance check</a></dd>
+      </dl>
+    </section>
+
+    {% for part in parts %}
+    <section class="gf-card" aria-labelledby="part-{{ forloop.counter }}">
+      <div class="gf-card-head"><h2 id="part-{{ forloop.counter }}">{{ part.seller_order.seller.business_name|default:part.seller_order.seller.user.email }}</h2>
+        {% include "ui/status_chip.html" with status=part.seller_order.status label=part.seller_order.get_status_display %}</div>
+      {% if part.seller_order.cancel_in_progress %}<p><span class="gf-chip gf-chip--pink">Cancellation in progress</span> <a class="gf-row-link" href="{% url 'attention' %}">Needs attention</a></p>{% endif %}
+      <ul class="gf-action-stack">
+        {% for item in part.items %}<li>{{ item.product_title }} × {{ item.quantity }} <span class="gf-muted">{{ item.line_total_paise|money }}{% if item.refunded_quantity %} · {{ item.refunded_quantity }} refunded{% endif %}</span></li>{% endfor %}
+      </ul>
+      <dl class="gf-dl">
+        <dt>Seller part</dt><dd>{{ part.seller_order.items_paise|money }}</dd>
+        {% if part.transfer %}
+        <dt>Payout</dt><dd>{{ part.transfer.amount_paise|money }}{% if part.transfer.amount_reversed_paise %} (reversed {{ part.transfer.amount_reversed_paise|money }}){% endif %}
+          {% include "master/commerce/_rzp.html" with status=part.transfer.status label=part.transfer.get_status_display rzp=part.transfer.rzp_status %}</dd>
+        <dt>Releases after</dt><dd>{% if part.transfer.release_after %}{{ part.transfer.release_after|date:"d M Y, H:i" }}{% else %}Not started (waits for delivery){% endif %}</dd>
+        {% endif %}
+        {% if part.seller_order.return_window_days is not None %}<dt>Return window</dt><dd>{{ part.seller_order.return_window_days }} days from delivery</dd>{% endif %}
+      </dl>
+    </section>
+    {% endfor %}
+  </div>
+
+  <div class="gf-stack">
+    <section class="gf-card gf-card--flush" aria-labelledby="pay-heading">
+      <div class="gf-card-head"><h2 id="pay-heading">Payments</h2></div>
+      <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Payments for this order</caption>
+        <thead><tr><th scope="col">Payment</th><th scope="col">Status</th><th scope="col" class="gf-table-num">Amount</th></tr></thead>
+        <tbody>{% for payment in payments %}<tr>
+          <td><a class="gf-row-link gf-mono" href="{% url 'payment_detail' payment.pk %}">{{ payment.razorpay_payment_id|default:payment.razorpay_order_id }}</a></td>
+          <td>{% include "master/commerce/_rzp.html" with status=payment.status label=payment.get_status_display rzp=payment.rzp_status %}</td>
+          <td class="gf-table-num">{{ payment.amount_paise|money }}</td></tr>
+        {% empty %}<tr><td colspan="3" class="gf-muted">No payment started.</td></tr>{% endfor %}</tbody></table></div>
+    </section>
+
+    <section class="gf-card gf-card--flush" aria-labelledby="ref-heading">
+      <div class="gf-card-head"><h2 id="ref-heading">Refunds</h2></div>
+      <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Refunds for this order</caption>
+        <thead><tr><th scope="col">Refund</th><th scope="col">Status</th><th scope="col" class="gf-table-num">Amount</th></tr></thead>
+        <tbody>{% for refund in refunds %}<tr>
+          <td><a class="gf-row-link" href="{% url 'refund_detail' refund.pk %}">{{ refund.created_at|date:"d M Y, H:i" }}</a></td>
+          <td>{% include "master/commerce/_rzp.html" with status=refund.status label=refund.get_status_display rzp=refund.rzp_status %}</td>
+          <td class="gf-table-num">{{ refund.amount_paise|money }}</td></tr>
+        {% empty %}<tr><td colspan="3" class="gf-muted">No refunds.</td></tr>{% endfor %}</tbody></table></div>
+    </section>
+
+    {% if return_requests %}
+    <section class="gf-card" aria-labelledby="ret-heading">
+      <div class="gf-card-head"><h2 id="ret-heading">Returns</h2></div>
+      <ul class="gf-action-stack">{% for rr in return_requests %}<li><a class="gf-row-link" href="{% url 'return_detail' rr.pk %}">Return opened {{ rr.created_at|date:"d M Y" }}</a> {% include "ui/status_chip.html" with status=rr.status label=rr.get_status_display %}</li>{% endfor %}</ul>
+    </section>
+    {% endif %}
+
+    <section class="gf-card" aria-labelledby="tl-heading">
+      <div class="gf-card-head"><h2 id="tl-heading">Timeline</h2></div>
+      {% include "master/commerce/_timeline.html" %}
+    </section>
+  </div>
+</div>
+{% endblock %}

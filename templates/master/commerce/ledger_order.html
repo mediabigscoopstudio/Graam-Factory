@@ -1,0 +1,31 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Ledger" title=order.number subtitle="Append-only postings. Nothing here can be edited." %}
+{% if balanced %}
+<div class="gf-card gf-stat-tone-green" role="status"><strong>Balanced.</strong> Holding {{ terms.holding|money }} = {{ terms.right_side|money }}.</div>
+{% else %}
+<div class="gf-card gf-stat-tone-pink" role="alert" style="background:#ffd6d6;"><strong>DOES NOT BALANCE.</strong> Holding {{ terms.holding|money }} but the right-hand side is {{ terms.right_side|money }} (difference {{ difference|money }}). Stop and investigate before any money moves on this order.</div>
+{% endif %}
+<div class="gf-grid gf-grid--two" style="margin-top:16px;">
+  <section class="gf-card" aria-labelledby="inv-heading"><div class="gf-card-head"><h2 id="inv-heading">The check</h2></div>
+    <dl class="gf-dl">
+      <dt>GATEWAY_HOLDING</dt><dd>{{ terms.holding|money }}</dd>
+      <dt>CUSTOMER</dt><dd>{{ terms.customer|money }}</dd>
+      <dt>+ SELLER_PAYABLE</dt><dd>{{ terms.seller_payable|money }}</dd>
+      <dt>+ SELLER_PAID</dt><dd>{{ terms.seller_paid|money }}</dd>
+      <dt>+ PLATFORM_COMMISSION</dt><dd>{{ terms.commission|money }}</dd>
+      <dt>− PLATFORM_DISCOUNT_COST</dt><dd>{{ terms.discount|money }}</dd>
+      <dt>+ SHIPPING_COLLECTED</dt><dd>{{ terms.shipping|money }}</dd>
+      <dt>= right-hand side</dt><dd><strong>{{ terms.right_side|money }}</strong></dd>
+    </dl>
+    <p><a class="gf-row-link" href="{% url 'order_detail' order.pk %}">Back to the order</a></p>
+  </section>
+  <section class="gf-card gf-card--flush" aria-labelledby="po-heading"><div class="gf-card-head"><h2 id="po-heading">Postings</h2></div>
+    <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Ledger postings</caption>
+      <thead><tr><th scope="col">When</th><th scope="col">Type</th><th scope="col">Debit</th><th scope="col">Credit</th><th scope="col" class="gf-table-num">Amount</th></tr></thead>
+      <tbody>{% for p in postings %}<tr><td>{{ p.created_at|date:"d M H:i" }}</td><td class="gf-mono">{{ p.posting_type }}</td><td class="gf-mono">{{ p.debit_account }}</td><td class="gf-mono">{{ p.credit_account }}</td><td class="gf-table-num">{{ p.amount_paise|money }}</td></tr>
+      {% empty %}<tr><td colspan="5" class="gf-muted">No postings.</td></tr>{% endfor %}</tbody></table></div>
+  </section>
+</div>
+{% endblock %}

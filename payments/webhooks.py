@@ -253,3 +253,31 @@ def retry_failed():
             event.attempts += 1
             event.save(update_fields=['error', 'attempts'])
     return succeeded
+
+
+def retry_event(event, *, actor, request=None):
+    """Re-run one stored webhook event from the master dashboard. Master only. Writes an audit row either way.
+
+    Only a FAILED event can be retried: PROCESSED, IGNORED and NEEDS_REVIEW ones have been dealt with or need a
+    person. Returns the stored outcome. Raises ValidationError with the reason if it still cannot be processed.
+    """
+    from django.core.exceptions import PermissionDenied, ValidationError
+
+    from accounts.permissions import is_master_user
+    from audit.services import log_action
+    if actor is None or not is_master_user(actor):
+        raise PermissionDenied('Only the master dashboard can retry a webhook.')
+    event = WebhookEvent.objects.get(pk=event.pk)
+    if event.status != WebhookEvent.FAILED:
+        raise ValidationError(f'Only a failed event can be retried (this one is {event.status}).')
+    try:
+        outcome = process_event(event)
+    except Exception as error:
+        event.error = f'{type(error).__name__}: {error}'[:2000]
+        event.attempts += 1
+        event.save(update_fields=['error', 'attempts'])
+        log_action(actor=actor, action='WEBHOOK_RETRY_FAILED', target=event, after={'error': event.error[:200]},
+                   request=request)
+        raise ValidationError(f'Still failing: {event.error[:200]}')
+    log_action(actor=actor, action='WEBHOOK_RETRIED', target=event, after={'status': outcome}, request=request)
+    return outcome

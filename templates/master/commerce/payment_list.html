@@ -1,0 +1,22 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Commerce" title="Payments" subtitle="Read-only. Razorpay's status is what its last webhook told us." %}
+<div class="gf-card gf-card--flush">
+  <form class="gf-filters" method="get" role="search" aria-label="Filter payments">
+    {% include "ui/form_field.html" with field=form.q %}
+    {% include "ui/form_field.html" with field=form.status %}
+    <div class="gf-filter-actions"><button class="gf-btn gf-btn--lime" type="submit">Apply</button></div>
+  </form>
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Payments</caption>
+    <thead><tr><th scope="col">Order</th><th scope="col">Razorpay payment</th><th scope="col">Status</th><th scope="col" class="gf-table-num">Amount</th><th scope="col">Started</th></tr></thead>
+    <tbody>{% for payment in page_obj %}<tr>
+      <td><a class="gf-row-link gf-mono" href="{% url 'payment_detail' payment.pk %}">{{ payment.order.number }}</a></td>
+      <td class="gf-mono">{{ payment.razorpay_payment_id|default:"—" }}</td>
+      <td>{% include "master/commerce/_rzp.html" with status=payment.status label=payment.get_status_display rzp=payment.rzp_status %}</td>
+      <td class="gf-table-num">{{ payment.amount_paise|money }}</td>
+      <td>{{ payment.created_at|date:"d M Y, H:i" }}</td></tr>
+    {% empty %}<tr><td colspan="5">{% include "ui/empty_state.html" with title="No payments match" body="Try another status." %}</td></tr>{% endfor %}</tbody></table></div>
+  {% include "ui/pagination.html" with page_obj=page_obj query=query %}
+</div>
+{% endblock %}

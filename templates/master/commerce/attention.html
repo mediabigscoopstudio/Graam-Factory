@@ -1,0 +1,67 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Commerce" title="Needs attention" subtitle="Things that did not finish by themselves. Each has its own action. Nothing here is changed by looking at it." %}
+{% if not total %}<div class="gf-card">{% include "ui/empty_state.html" with title="Nothing needs attention" body="No stuck cancellations, processing refunds, failed webhooks or overdue payouts." %}</div>{% endif %}
+
+<div class="gf-stack">
+  {% if items.stuck_cancels %}
+  <section class="gf-card gf-card--flush" aria-labelledby="a1"><div class="gf-card-head"><h2 id="a1">Stuck cancellations ({{ items.stuck_cancels|length }})</h2></div>
+    <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Cancellations started more than 15 minutes ago</caption>
+      <thead><tr><th scope="col">Order</th><th scope="col">Since</th><th scope="col">Reason</th><th scope="col">Action</th></tr></thead>
+      <tbody>{% for so in items.stuck_cancels %}<tr>
+        <td><a class="gf-row-link gf-mono" href="{% url 'order_detail' so.order.pk %}">{{ so.order.number }}</a></td>
+        <td>{{ so.cancel_started_at|date:"d M H:i"|default:"before tracking" }}</td><td>{{ so.cancel_reason|default:"—" }}</td>
+        <td>{% include "master/commerce/_confirm.html" with id=so.dlg url=so.resume_url button="Resume cancel" tone="pink" small=True title="Finish this cancellation?" body=so.resume_body confirm_label="Finish cancellation" %}</td></tr>{% endfor %}</tbody></table></div></section>
+  {% endif %}
+
+  {% if items.processing_refunds %}
+  <section class="gf-card gf-card--flush" aria-labelledby="a2"><div class="gf-card-head"><h2 id="a2">Refunds still processing ({{ items.processing_refunds|length }})</h2></div>
+    <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Processing refunds</caption>
+      <thead><tr><th scope="col">Order</th><th scope="col">Status</th><th scope="col" class="gf-table-num">Amount</th><th scope="col">Last error</th><th scope="col">Action</th></tr></thead>
+      <tbody>{% for refund in items.processing_refunds %}<tr>
+        <td><a class="gf-row-link gf-mono" href="{% url 'refund_detail' refund.pk %}">{{ refund.order.number }}</a></td>
+        <td>{% include "master/commerce/_rzp.html" with status=refund.status label=refund.get_status_display rzp=refund.rzp_status %}</td>
+        <td class="gf-table-num">{{ refund.amount_paise|money }}</td><td>{{ refund.last_error|truncatechars:80|default:"—" }}</td>
+        <td>{% include "master/commerce/_confirm.html" with id=refund.dlg url=refund.resume_url button="Resume" tone="pink" small=True title="Resume this refund?" body=refund.resume_body confirm_label="Resume" %}</td></tr>{% endfor %}</tbody></table></div></section>
+  {% endif %}
+
+  {% if items.needs_review %}
+  <section class="gf-card gf-card--flush" aria-labelledby="a3"><div class="gf-card-head"><h2 id="a3">Payments that need review ({{ items.needs_review|length }})</h2></div>
+    <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Webhook events that need a person</caption>
+      <thead><tr><th scope="col">Event</th><th scope="col">Why</th><th scope="col">Received</th><th scope="col">Action</th></tr></thead>
+      <tbody>{% for event in items.needs_review %}<tr>
+        <td><a class="gf-row-link gf-mono" href="{% url 'webhook_detail' event.pk %}">{{ event.event_type }}</a></td>
+        <td>{{ event.error|truncatechars:120 }}</td><td>{{ event.received_at|date:"d M H:i" }}</td>
+        <td><a class="gf-btn gf-btn--small gf-btn--lime" href="{% url 'refunds_list' %}?status=PENDING_APPROVAL">See pending refunds</a></td></tr>{% endfor %}</tbody></table></div></section>
+  {% endif %}
+
+  {% if items.failed_webhooks %}
+  <section class="gf-card gf-card--flush" aria-labelledby="a4"><div class="gf-card-head"><h2 id="a4">Failed webhooks ({{ items.failed_webhooks|length }})</h2></div>
+    <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Failed webhook events</caption>
+      <thead><tr><th scope="col">Event</th><th scope="col">Error</th><th scope="col">Tries</th><th scope="col">Action</th></tr></thead>
+      <tbody>{% for event in items.failed_webhooks %}<tr>
+        <td><a class="gf-row-link gf-mono" href="{% url 'webhook_detail' event.pk %}">{{ event.event_type }}</a></td>
+        <td>{{ event.error|truncatechars:100 }}</td><td>{{ event.attempts }}</td>
+        <td>{% include "master/commerce/_confirm.html" with id=event.dlg url=event.retry_url button="Retry" tone="lime" small=True title="Retry this event?" body="The stored event is processed again. Nothing is sent to Razorpay." confirm_label="Retry" next=here %}</td></tr>{% endfor %}</tbody></table></div></section>
+  {% endif %}
+
+  {% if items.failed_transfers or items.overdue_transfers %}
+  <section class="gf-card gf-card--flush" aria-labelledby="a5"><div class="gf-card-head"><h2 id="a5">Payouts that did not release ({{ transfer_total }})</h2></div>
+    <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Transfers</caption>
+      <thead><tr><th scope="col">Order</th><th scope="col">Seller</th><th scope="col">Status</th><th scope="col" class="gf-table-num">Amount</th><th scope="col">Action</th></tr></thead>
+      <tbody>{% for t in items.failed_transfers %}<tr>
+        <td><a class="gf-row-link gf-mono" href="{% url 'order_detail' t.seller_order.order.pk %}">{{ t.seller_order.order.number }}</a></td>
+        <td>{{ t.seller_order.seller.business_name|default:"—" }}</td>
+        <td>{% include "master/commerce/_rzp.html" with status=t.status label=t.get_status_display rzp=t.rzp_status %}</td>
+        <td class="gf-table-num">{{ t.amount_paise|money }}</td>
+        <td class="gf-muted">Failed at Razorpay{% if t.failure_reason %}: {{ t.failure_reason|truncatechars:80 }}{% endif %}. No retry from here.</td></tr>{% endfor %}
+      {% for t in items.overdue_transfers %}<tr>
+        <td><a class="gf-row-link gf-mono" href="{% url 'order_detail' t.seller_order.order.pk %}">{{ t.seller_order.order.number }}</a></td>
+        <td>{{ t.seller_order.seller.business_name|default:"—" }}</td>
+        <td>{% include "master/commerce/_rzp.html" with status=t.status label="Overdue, still held" rzp=t.rzp_status %}</td>
+        <td class="gf-table-num">{{ t.net_paise|money }}</td>
+        <td>{% include "master/commerce/_confirm.html" with id=t.dlg url=t.release_url button="Release" tone="pink" small=True title="Release this payout?" body=t.release_body confirm_label="Release payout" %}</td></tr>{% endfor %}</tbody></table></div></section>
+  {% endif %}
+</div>
+{% endblock %}

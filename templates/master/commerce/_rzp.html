@@ -1,0 +1,4 @@
+{% comment %}Our status chip beside Razorpay's. Params: status, label, rzp (Razorpay's status text or empty).
+Razorpay's value is shown as stored. Where we have never heard, it says so rather than guessing.{% endcomment %}
+{% load gf_ui %}<span class="gf-status-pair">{% include "ui/status_chip.html" with status=status label=label %}
+<span class="gf-chip gf-chip--dashed" title="What Razorpay last reported">Razorpay: {% if rzp %}{{ rzp }}{% else %}not reported{% endif %}</span></span>

@@ -1,0 +1,12 @@
+{% comment %}Audit timeline. Param: timeline (AuditLog rows, newest first).{% endcomment %}
+<ol class="gf-timeline">
+  {% for row in timeline %}
+  <li>
+    <strong class="gf-mono">{{ row.action }}</strong><br>
+    <span class="gf-muted">{{ row.created_at|date:"d M Y, H:i" }} · {{ row.actor.email|default:"system" }}</span>
+    {% if row.note %}<br>{{ row.note }}{% endif %}
+  </li>
+  {% empty %}
+  <li class="gf-muted">Nothing recorded yet.</li>
+  {% endfor %}
+</ol>

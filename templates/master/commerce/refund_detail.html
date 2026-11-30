@@ -1,0 +1,55 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Refund" title=refund.order.number subtitle="Approve or resume here. Both ask you to confirm the amount first." %}
+<div class="gf-grid gf-grid--two">
+  <div class="gf-stack">
+    <section class="gf-card" aria-labelledby="rf-heading">
+      <div class="gf-card-head"><h2 id="rf-heading">{{ refund.amount_paise|money }}</h2>{% include "master/commerce/_rzp.html" with status=refund.status label=refund.get_status_display rzp=refund.rzp_status %}</div>
+      <dl class="gf-dl">
+        <dt>Order</dt><dd><a class="gf-row-link gf-mono" href="{% url 'order_detail' refund.order.pk %}">{{ refund.order.number }}</a></dd>
+        <dt>Payment</dt><dd><a class="gf-row-link" href="{% url 'payment_detail' refund.payment.pk %}">{{ refund.payment.razorpay_payment_id|default:"payment" }}</a></dd>
+        <dt>Reason</dt><dd>{{ refund.reason_code }}</dd>
+        <dt>Note</dt><dd>{{ refund.note|default:"—" }}</dd>
+        <dt>Asked by</dt><dd>{{ refund.initiated_by.email|default:"System" }}</dd>
+        <dt>Approved by</dt><dd>{{ refund.approved_by.email|default:"—" }}</dd>
+        <dt>Razorpay refund</dt><dd class="gf-mono">{{ refund.razorpay_refund_id|default:"—" }}</dd>
+        {% if refund.return_request %}<dt>Return</dt><dd><a class="gf-row-link" href="{% url 'return_detail' refund.return_request.pk %}">Open the return</a></dd>{% endif %}
+        {% if refund.last_error %}<dt>Last error</dt><dd>{{ refund.last_error }}</dd>{% endif %}
+        <dt>Steps done</dt><dd class="gf-mono">{{ refund.progress|default:"none yet" }}</dd>
+      </dl>
+    </section>
+    <section class="gf-card gf-card--flush" aria-labelledby="ln-heading">
+      <div class="gf-card-head"><h2 id="ln-heading">Lines</h2></div>
+      <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Refund lines</caption>
+        <thead><tr><th scope="col">Item</th><th scope="col">Seller</th><th scope="col" class="gf-table-num">Qty</th><th scope="col" class="gf-table-num">Refund</th><th scope="col" class="gf-table-num">From seller</th><th scope="col" class="gf-table-num">Commission back</th><th scope="col" class="gf-table-num">Discount back</th></tr></thead>
+        <tbody>{% for line in lines %}<tr>
+          <td>{{ line.order_item.product_title }}</td><td>{{ line.order_item.seller_order.seller.business_name|default:"—" }}</td>
+          <td class="gf-table-num">{{ line.quantity }}</td><td class="gf-table-num">{{ line.amount_paise|money }}</td>
+          <td class="gf-table-num">{{ line.seller_reversal_paise|money }}</td><td class="gf-table-num">{{ line.commission_reversal_paise|money }}</td><td class="gf-table-num">{{ line.discount_reversal_paise|money }}</td></tr>
+        {% empty %}<tr><td colspan="7" class="gf-muted">{% if refund.unallocated %}A payment with no order lines. It is refunded in full to the customer.{% else %}No lines.{% endif %}</td></tr>{% endfor %}</tbody></table></div>
+    </section>
+  </div>
+  <div class="gf-stack">
+    <section class="gf-card" aria-labelledby="act-heading">
+      <div class="gf-card-head"><h2 id="act-heading">Action</h2></div>
+      {% if refund.status == "PENDING_APPROVAL" %}
+        <div class="gf-action">
+        {% include "master/commerce/_confirm.html" with id="dlg-approve" url=approve_url button="Approve refund" tone="lime" title="Approve this refund?" body=approve_body confirm_label="Approve and refund" retype=needs_retype %}
+        </div>
+        {% if needs_retype %}<p class="gf-muted">At or above {{ threshold|money }} you type the amount again.</p>{% endif %}
+      {% elif refund.status == "PROCESSING" %}
+        <div class="gf-action">
+        {% include "master/commerce/_confirm.html" with id="dlg-resume" url=resume_url button="Resume refund" tone="pink" title="Resume this refund?" body=resume_body confirm_label="Resume" %}
+        </div>
+        <p class="gf-muted">Razorpay calls already made are looked up, not repeated.</p>
+      {% elif refund.status == "FAILED" %}
+        <p class="gf-muted">This refund failed and cannot be resumed. See the last error. Request a new refund from the order.</p>
+      {% else %}
+        <p class="gf-muted">Nothing to do: this refund is {{ refund.get_status_display|lower }}.</p>
+      {% endif %}
+    </section>
+    <section class="gf-card" aria-labelledby="t-heading"><div class="gf-card-head"><h2 id="t-heading">Timeline</h2></div>{% include "master/commerce/_timeline.html" %}</section>
+  </div>
+</div>
+{% endblock %}

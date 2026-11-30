@@ -1,0 +1,24 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Commerce" title="Refunds" subtitle="Refunds waiting for approval and refunds still processing are shown first, in pink." %}
+<div class="gf-card gf-card--flush">
+  <form class="gf-filters" method="get" role="search" aria-label="Filter refunds">
+    {% include "ui/form_field.html" with field=form.q %}
+    {% include "ui/form_field.html" with field=form.status %}
+    <div class="gf-filter-actions"><button class="gf-btn gf-btn--lime" type="submit">Apply</button></div>
+  </form>
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Refunds</caption>
+    <thead><tr><th scope="col">Order</th><th scope="col">Status</th><th scope="col" class="gf-table-num">Amount</th><th scope="col">Reason</th><th scope="col">Asked</th></tr></thead>
+    <tbody>{% for refund in page_obj %}
+      <tr{% if refund.status == "PENDING_APPROVAL" or refund.status == "PROCESSING" %} class="gf-row-attention" style="background:var(--gf-pink-soft, #ffe3ee);"{% endif %}>
+        <td><a class="gf-row-link gf-mono" href="{% url 'refund_detail' refund.pk %}">{{ refund.order.number }}</a>{% if refund.unallocated %} <span class="gf-chip gf-chip--dashed">No order lines</span>{% endif %}</td>
+        <td>{% include "master/commerce/_rzp.html" with status=refund.status label=refund.get_status_display rzp=refund.rzp_status %}</td>
+        <td class="gf-table-num">{{ refund.amount_paise|money }}</td>
+        <td>{{ refund.reason_code }}</td>
+        <td>{{ refund.created_at|date:"d M Y, H:i" }}</td>
+      </tr>
+    {% empty %}<tr><td colspan="5">{% include "ui/empty_state.html" with title="No refunds match" body="Try another status." %}</td></tr>{% endfor %}</tbody></table></div>
+  {% include "ui/pagination.html" with page_obj=page_obj query=query %}
+</div>
+{% endblock %}

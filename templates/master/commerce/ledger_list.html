@@ -1,0 +1,20 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Commerce" title="Ledger" subtitle="Per order: GATEWAY_HOLDING must equal CUSTOMER + SELLER_PAYABLE + SELLER_PAID + PLATFORM_COMMISSION − PLATFORM_DISCOUNT_COST + SHIPPING_COLLECTED." %}
+{% if failing %}
+<div class="gf-card gf-stat-tone-pink" role="alert"><strong>The ledger does not balance for {{ failing|length }} order{{ failing|length|pluralize }}.</strong> Do not release payouts or refund these orders until someone has looked. They are listed first, in red.</div>
+{% else %}
+<div class="gf-card gf-stat-tone-green" role="status">The invariant holds for all {{ checked }} order{{ checked|pluralize }} with postings.</div>
+{% endif %}
+<div class="gf-card gf-card--flush" style="margin-top:16px;">
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Ledger balance by order</caption>
+    <thead><tr><th scope="col">Order</th><th scope="col">Check</th><th scope="col" class="gf-table-num">Holding</th><th scope="col" class="gf-table-num">Right-hand side</th><th scope="col" class="gf-table-num">Difference</th></tr></thead>
+    <tbody>{% for row in page_obj %}<tr{% if not row.balanced %} style="background:#ffd6d6;"{% endif %}>
+      <td><a class="gf-row-link gf-mono" href="{% url 'ledger_order' row.order.pk %}">{{ row.order.number }}</a></td>
+      <td>{% if row.balanced %}<span class="gf-chip gf-chip--green">Balanced</span>{% else %}<span class="gf-chip gf-chip--pink">DOES NOT BALANCE</span>{% endif %}</td>
+      <td class="gf-table-num">{{ row.holding|money }}</td><td class="gf-table-num">{{ row.right_side|money }}</td><td class="gf-table-num">{{ row.difference|money }}</td></tr>
+    {% empty %}<tr><td colspan="5">{% include "ui/empty_state.html" with title="No postings yet" body="Postings appear when a payment is captured." %}</td></tr>{% endfor %}</tbody></table></div>
+  {% include "ui/pagination.html" with page_obj=page_obj query=query %}
+</div>
+{% endblock %}

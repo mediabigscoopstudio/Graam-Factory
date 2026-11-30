@@ -1,4 +1,4 @@
-{% load static %}<!DOCTYPE html>
+{% load static gf_ui %}<!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
@@ -22,10 +22,18 @@
         <li><a class="gf-nav-link" href="{% url 'products_list' %}"{% if active_nav == 'products' %} aria-current="page"{% endif %}>Products</a></li>
         <li><a class="gf-nav-link" href="{% url 'audit_list' %}"{% if active_nav == 'audit' %} aria-current="page"{% endif %}>Audit log</a></li>
       </ul>
+      <p class="gf-nav-heading">Commerce</p>
+      <ul class="gf-nav">
+        <li><a class="gf-nav-link" href="{% url 'attention' %}"{% if active_nav == 'attention' %} aria-current="page"{% endif %}>Needs attention{% attention_badge %}</a></li>
+        <li><a class="gf-nav-link" href="{% url 'orders_list' %}"{% if active_nav == 'orders' %} aria-current="page"{% endif %}>Orders</a></li>
+        <li><a class="gf-nav-link" href="{% url 'payments_list' %}"{% if active_nav == 'payments' %} aria-current="page"{% endif %}>Payments</a></li>
+        <li><a class="gf-nav-link" href="{% url 'refunds_list' %}"{% if active_nav == 'refunds' %} aria-current="page"{% endif %}>Refunds</a></li>
+        <li><a class="gf-nav-link" href="{% url 'returns_list' %}"{% if active_nav == 'returns' %} aria-current="page"{% endif %}>Returns</a></li>
+        <li><a class="gf-nav-link" href="{% url 'ledger_list' %}"{% if active_nav == 'ledger' %} aria-current="page"{% endif %}>Ledger</a></li>
+        <li><a class="gf-nav-link" href="{% url 'webhooks_list' %}"{% if active_nav == 'webhooks' %} aria-current="page"{% endif %}>Webhooks</a></li>
+      </ul>
       <p class="gf-nav-heading">Coming later</p>
       <ul class="gf-nav">
-        <li><span class="gf-nav-disabled" aria-disabled="true">Orders <span class="gf-sticker">Soon</span></span></li>
-        <li><span class="gf-nav-disabled" aria-disabled="true">Payments <span class="gf-sticker">Soon</span></span></li>
         <li><span class="gf-nav-disabled" aria-disabled="true">Coupons <span class="gf-sticker">Soon</span></span></li>
         <li><span class="gf-nav-disabled" aria-disabled="true">Stories <span class="gf-sticker">Soon</span></span></li>
         <li><span class="gf-nav-disabled" aria-disabled="true">Messages <span class="gf-sticker">Soon</span></span></li>

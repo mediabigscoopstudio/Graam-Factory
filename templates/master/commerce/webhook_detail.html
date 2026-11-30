@@ -1,0 +1,21 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Webhook" title=event.event_type subtitle="The stored event, as received." %}
+<div class="gf-grid gf-grid--two">
+  <section class="gf-card" aria-labelledby="ev-heading"><div class="gf-card-head"><h2 id="ev-heading">Event</h2>{% include "ui/status_chip.html" with status=event.status label=event.get_status_display %}</div>
+    <dl class="gf-dl">
+      <dt>Event id</dt><dd class="gf-mono">{{ event.event_id }}</dd>
+      <dt>Received</dt><dd>{{ event.received_at|date:"d M Y, H:i:s" }}</dd>
+      <dt>Processed</dt><dd>{% if event.processed_at %}{{ event.processed_at|date:"d M Y, H:i:s" }}{% else %}Not yet{% endif %}</dd>
+      <dt>Tries</dt><dd>{{ event.attempts }}</dd>
+      {% if event.error %}<dt>Error</dt><dd>{{ event.error }}</dd>{% endif %}
+    </dl>
+    {% if event.status == "FAILED" %}{% include "master/commerce/_confirm.html" with id="dlg-retry" url=retry_url button="Retry this event" tone="lime" title="Retry this event?" body="The stored event is processed again. Nothing is sent to Razorpay." confirm_label="Retry" %}{% endif %}
+  </section>
+  <div class="gf-stack">
+    <section class="gf-card" aria-labelledby="pl-heading"><div class="gf-card-head"><h2 id="pl-heading">Payload</h2></div><pre class="gf-mono" style="white-space:pre-wrap;overflow-wrap:anywhere;">{{ payload_text }}</pre></section>
+    <section class="gf-card" aria-labelledby="t-heading"><div class="gf-card-head"><h2 id="t-heading">Timeline</h2></div>{% include "master/commerce/_timeline.html" %}</section>
+  </div>
+</div>
+{% endblock %}
