@@ -19,3 +19,4 @@ private_media/
 # Editors
 .vscode/
 .idea/
+scripts/.sandbox-log.jsonl
