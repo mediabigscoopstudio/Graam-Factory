@@ -45,6 +45,14 @@ def consume(variant, ship_from, quantity):
     return stock
 
 
+def restock(variant, ship_from, quantity):
+    """A paid order was cancelled before dispatch: the units go back on the shelf."""
+    stock = _locked_stock(variant, ship_from)
+    stock.quantity_on_hand += quantity
+    stock.save(update_fields=['quantity_on_hand', 'updated_at'])
+    return stock
+
+
 def _items_for(order):
     return [
         (item.variant, seller_order.ship_from, item.quantity)

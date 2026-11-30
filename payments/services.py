@@ -247,9 +247,14 @@ def _line_amount(item, quantity):
     return cash * quantity // remaining_quantity
 
 
-def request_refund(order, *, lines, reason_code, note, requested_by):
-    """Create a PENDING_APPROVAL refund from explicit lines: [(order_item, quantity), ...]. Master only."""
-    _require_master(requested_by)
+def request_refund(order, *, lines, reason_code, note, requested_by, system=False):
+    """Create a PENDING_APPROVAL refund from explicit lines: [(order_item, quantity), ...]. Master only.
+
+    `system=True` is for our own cancellation rules only (see execute_system_refund). It skips the
+    master check because no person is deciding: the order is being cancelled by a rule.
+    """
+    if not system:
+        _require_master(requested_by)
     if reason_code not in dict(ReturnRequest.REASON_CODES):
         raise ValidationError('Choose a reason for the refund.')
     if not lines:
@@ -301,14 +306,19 @@ def _ensure_one_processing(order, refund):
         raise ValidationError('Another refund on this order is still being processed. Wait for it to finish.')
 
 
-def approve_refund(refund, *, approved_by, gateway, confirm_amount_paise=None):
-    """Approve and execute a refund. Master only. Above the threshold the amount must be typed again."""
-    _require_master(approved_by)
+def approve_refund(refund, *, approved_by, gateway, confirm_amount_paise=None, system=False):
+    """Approve and execute a refund. Master only. Above the threshold the amount must be typed again.
+
+    `system=True` (cancellations only) skips both: the refund follows from a cancellation rule.
+    """
+    if not system:
+        _require_master(approved_by)
     refund = Refund.objects.select_related('order', 'payment').get(pk=refund.pk)
     if refund.status != Refund.PENDING_APPROVAL:
         raise ValidationError(f'This refund is {refund.status} and cannot be approved.')
     config = FeeConfig.current(timezone.now())
-    if refund.amount_paise >= config.refund_confirm_threshold_paise and confirm_amount_paise != refund.amount_paise:
+    if (not system and refund.amount_paise >= config.refund_confirm_threshold_paise
+            and confirm_amount_paise != refund.amount_paise):
         raise ValidationError('Type the refund amount again to confirm it.')
     if not refund.unallocated and not refund.lines.exists():
         raise ValidationError('This refund has no lines to refund against. Staff must review it.')
@@ -467,3 +477,23 @@ def _record(refund_id, progress):
                           'reverse_transfer_paise': refund.reverse_transfer_paise,
                           'razorpay_refund_id': refund.razorpay_refund_id})
         return refund
+
+
+def execute_system_refund(order, *, lines, reason_code, key, note, gateway, initiated_by=None):
+    """Refund the given lines because a rule cancelled them (no person approves it). Safe to call again.
+
+    `key` identifies the cancellation (for example `cancel:<seller_order_id>`). A refund already made for
+    the same key is reused: finished ones are returned, a PROCESSING one is resumed.
+    """
+    marker = f'system:{key}'
+    existing = Refund.objects.filter(order=order, note__startswith=marker).order_by('-created_at').first()
+    if existing is not None and existing.status == Refund.PROCESSED:
+        return existing
+    if existing is not None and existing.status == Refund.PROCESSING:
+        return resume_refund(existing, gateway=gateway)
+    if existing is not None and existing.status == Refund.PENDING_APPROVAL:
+        refund = existing
+    else:
+        refund = request_refund(order, lines=lines, reason_code=reason_code, note=f'{marker} {note}'.strip(),
+                                requested_by=initiated_by, system=True)
+    return approve_refund(refund, approved_by=initiated_by, gateway=gateway, system=True)

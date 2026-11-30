@@ -19,6 +19,7 @@ DEFAULT_FEE_CONFIG = {
     'fee_mode': 'SELLER_COMMISSION',
     'payout_hold_days': 2,
     'accept_within_hours': 48,
+    'return_window_days': 7,
     'refund_confirm_threshold_paise': 500000,
 }
 
@@ -41,6 +42,8 @@ class FeeConfig(models.Model):
     fee_mode = models.CharField(max_length=20, choices=FEE_MODE_CHOICES, default=SELLER_COMMISSION)
     payout_hold_days = models.PositiveSmallIntegerField(default=2)
     accept_within_hours = models.PositiveSmallIntegerField(default=48)
+    return_window_days = models.PositiveSmallIntegerField(
+        default=7, help_text='Days after delivery during which a customer can open a return.')
     refund_confirm_threshold_paise = models.PositiveBigIntegerField(default=500000)
     note = models.TextField(blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
