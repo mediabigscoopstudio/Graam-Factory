@@ -1,11 +1,258 @@
-{% extends "base/_auth_base.html" %}
-{% block title %}Sell With Graam Factory{% endblock %}
-{% block content %}
-  <p class="auth-eyebrow">Sell with Graam Factory</p>
-  <h1 class="auth-title">Welcome back</h1>
-  <a href="{{ google_login_url }}" class="btn-google">
-    <svg width="18" height="18" viewBox="0 0 48 48"><path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h11.8c-.5 2.7-2 5-4.3 6.5v5.4h7C42.6 37 45.1 31.3 45.1 24.5z"/><path fill="#34A853" d="M24 46c5.9 0 10.8-2 14.4-5.3l-7-5.4c-2 1.3-4.5 2.1-7.4 2.1-5.7 0-10.5-3.8-12.2-9H4.5v5.6C8.1 40.9 15.4 46 24 46z"/><path fill="#FBBC05" d="M11.8 28.4c-.4-1.3-.7-2.7-.7-4.4s.3-3.1.7-4.4v-5.6H4.5C3 16.9 2 20.3 2 24s1 7.1 2.5 10l7.3-5.6z"/><path fill="#EA4335" d="M24 10.7c3.2 0 6.1 1.1 8.4 3.3l6.2-6.2C34.8 4.2 29.9 2 24 2 15.4 2 8.1 7.1 4.5 14l7.3 5.6c1.7-5.2 6.5-9 12.2-9z"/></svg>
-    Continue with Google
-  </a>
-  <p class="auth-alt">New to Graam Factory? <a href="{{ google_login_url }}">Get Started</a></p>
-{% endblock %}
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, interactive-widget=resizes-content">
+<script>document.documentElement.className += " js";</script>
+<meta name="robots" content="noindex, nofollow">
+<title>Log in · Graam Factory Sellers</title>
+<link rel="icon" type="image/webp" href="{% static 'logos/vector.webp' %}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Caveat:wght@400;500&family=Inter+Tight:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+/* The page is drawn at 1672 px wide on desktop and 716 px wide on a phone (the approved mockups), and scales with
+   the window. 1rem = 10 design pixels, so every number below is a design pixel divided by ten. */
+:root { --green:#00321d; --bg:#01301b; --cream:#faf3e8; --lime:#61fe39; --kicker:#52ee19; --pink:#fe32af; --ink:#0a1a05; }
+html { font-size: calc(min(100vw, 600px) / 71.6); }
+@media (min-width: 1180px) { html { font-size: calc(100vw / 167.2); } }
+* { box-sizing: border-box; }
+body { margin:0; background:var(--bg); color:#fff; font-family:'Plus Jakarta Sans', system-ui, sans-serif; overflow-x:hidden; }
+a { color: inherit; }
+svg { display:block; fill:none; stroke:currentColor; stroke-width:1.7; stroke-linecap:round; stroke-linejoin:round; }
+.sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+/* ---------- the stage: mobile first ---------- */
+.page { min-height:100vh; display:flex; justify-content:center;
+  background: radial-gradient(120% 70% at 30% 20%, #03391f 0%, var(--bg) 55%, #002a17 100%); }
+.stage { position:relative; width:71.6rem; height:160rem; flex:none; overflow:hidden; }
+.dots { position:absolute; right:0; top:0; width:30rem; height:14rem; opacity:.8; pointer-events:none;
+  background: radial-gradient(circle, #8ccaa2 .12rem, transparent .22rem) 0 0 / .8rem .8rem;
+  -webkit-mask-image: linear-gradient(200deg, #000 0%, transparent 70%); mask-image: linear-gradient(200deg, #000 0%, transparent 70%); }
+.logo { position:absolute; left:14.5rem; top:9rem; width:43.2rem; }
+.logo img { width:100%; display:block; }
+.kicker { position:absolute; left:4rem; top:22.8rem; margin:0; font:700 2.2rem 'Inter Tight', sans-serif; letter-spacing:.06em;
+  color:var(--kicker); text-transform:uppercase; line-height:1; }
+.headline { position:absolute; left:3.9rem; top:25.4rem; margin:0; font-family:'Inter Tight', sans-serif; font-weight:800; line-height:1; font-size:5.3rem; letter-spacing:-.005em; }
+.headline .white { display:block; height:5.3rem; line-height:5.3rem; color:#fff; }
+.headline .hl { display:table; background:var(--lime); color:var(--ink); height:4.8rem; line-height:4.9rem; padding:0 .9rem;
+  border-radius:.9rem; margin-bottom:.15rem; white-space:nowrap; }
+.lead { position:absolute; left:3.7rem; top:49.6rem; width:26.5rem; margin:0; font-size:2.2rem; line-height:2.75rem; color:#f1ede2; }
+.from { position:absolute; left:54.2rem; top:19.2rem; width:14rem; height:14rem; color:#fff; }
+.from p { margin:0; font-family:'Caveat', cursive; font-weight:400; font-size:3.4rem; line-height:3.3rem; transform:rotate(-9deg); transform-origin:0 0; }
+.from svg { position:absolute; left:1rem; top:14.6rem; width:9.5rem; height:3rem; stroke-width:1.6; }
+.art { position:absolute; left:0; top:35rem; width:71.6rem; display:block; }
+.ground, .benefits { display:none; }
+.hero { display:contents; }
+.toggle, .back { display:none; }
+
+/* ---------- the card ---------- */
+.card { position:absolute; left:1.2rem; top:88.5rem; width:69.2rem; height:69rem; background:var(--cream); color:#0f1a12;
+  border-radius:4.6rem; padding:2.3rem 4.5rem 0; text-align:center; box-shadow:0 .4rem 3rem rgba(0,0,0,.18); }
+.pill { display:inline-flex; align-items:center; gap:.9rem; height:4.3rem; padding:0 2rem 0 1.5rem; border-radius:99rem;
+  background:#dff6c6; font-weight:700; font-size:1.9rem; color:#0c2514; }
+.pill svg { width:2.5rem; height:2.5rem; }
+.card h1 { margin:1.4rem 0 0; font-size:4rem; font-weight:800; line-height:1.1; letter-spacing:-.015em; }
+.sub { margin:.9rem 0 0; font-size:1.95rem; color:#4a4d49; line-height:1.3; }
+form { margin:0; }
+.field { position:relative; margin-top:1.3rem; }
+.field + .field { margin-top:1.3rem; }
+.field svg.lead-icon { position:absolute; left:1.9rem; top:50%; width:3.5rem; height:3.5rem; margin-top:-1.75rem; color:#16241b; stroke-width:1.6; }
+.field input { width:100%; height:5.4rem; border:.2rem solid #c4bfb9; border-radius:1.4rem; background:var(--cream);
+  padding:0 5.5rem 0 6.4rem; font:500 2.05rem 'Plus Jakarta Sans', sans-serif; color:#0f1a12; outline:none; }
+.field input::placeholder { color:#6f6d69; }
+.field input:focus { border-color:var(--green); box-shadow:0 0 0 .3rem rgba(0,50,29,.15); }
+.eye { position:absolute; right:1.1rem; top:50%; width:4.6rem; height:4.6rem; margin-top:-2.3rem; border:0; background:none; padding:.5rem; cursor:pointer; color:#16241b; }
+.eye svg { width:100%; height:100%; }
+.error { margin:1rem 0 0; font-size:1.8rem; line-height:1.35; color:#a1163a; text-align:left; }
+.btn { display:flex; align-items:center; justify-content:center; gap:1.1rem; width:100%; height:5.8rem; border-radius:99rem;
+  font:700 2.1rem 'Plus Jakarta Sans', sans-serif; text-decoration:none; cursor:pointer; border:.2rem solid var(--green); }
+.btn svg { width:2.6rem; height:2.6rem; }
+.btn-primary { margin-top:2rem; background:var(--green); color:#fff; font-weight:600; }
+.btn-primary:hover { background:#04432a; }
+.btn-outline { background:var(--cream); color:#0f1a12; }
+.btn-outline:hover { background:#f2e9d9; }
+.btn-google svg { width:3rem; height:3rem; stroke:none; }
+.or { display:flex; align-items:center; gap:1.6rem; margin:1.6rem 0; font-size:1.9rem; color:#2b2f2c; }
+.or::before, .or::after { content:""; height:.1rem; flex:1; background:#d9d3c8; }
+.again { margin:2.3rem 0 0; font-size:1.95rem; color:#363a37; }
+.again a { color:var(--green); font-weight:800; text-decoration:none; display:inline-flex; align-items:center; gap:.6rem; margin-left:.4rem; }
+.again a svg { width:2.2rem; height:2.2rem; stroke-width:2; }
+
+
+/* ---------- phones and tablets: one screen, a bottom sheet, no scrolling ---------- */
+@media (max-width: 1179.98px) {
+  .js body { overflow:hidden; }
+  .js .page { height:100vh; height:100dvh; align-items:stretch; }
+  .js .stage { height:100%; display:flex; flex-direction:column; overflow:hidden; }
+  .js .hero { display:block; position:relative; flex:1 1 auto; min-height:0; overflow:hidden; container-type:size; }
+  .js .art { top:clamp(35rem, calc(100cqh - 49.5rem), 42rem); }
+  .js .card { position:relative; left:auto; top:auto; width:auto; height:auto; flex:none; z-index:2;
+    margin:-4.5rem 1.2rem 1.2rem; padding:2.3rem 4.5rem 3rem; display:flex; flex-direction:column;
+    animation: sheet-in .35s cubic-bezier(.2,.8,.2,1) both; }
+  .js .card > * { order:9; }
+  .js .pill { order:0; align-self:center; }
+  .js .card h1 { order:1; margin-top:1.2rem; font-size:3.7rem; }
+  .js .sub { order:2; margin-top:.6rem; font-size:1.9rem; }
+  .js .btn-google { order:3; margin-top:2.2rem; }
+  .js .or-b { order:4; }
+  .js .toggle { order:5; display:flex; margin-top:0; }
+  .js .btn-create { order:6; margin-top:1.4rem; }
+  .js .card form { order:3; display:none; }
+  .js .or-a, .js .again { display:none; }
+  .js .btn-primary { margin-top:1.6rem; }
+  .js .toggle { margin-top:0; }
+  .js .back { position:absolute; left:1.6rem; top:2.2rem; width:4.8rem; height:4.8rem; border:0; border-radius:99rem; background:transparent;
+    color:#0f1a12; padding:.9rem; cursor:pointer; }
+  .js .back svg { width:100%; height:100%; stroke-width:2; }
+  .js .back:active { background:rgba(0,0,0,.06); }
+
+  /* Step two: the email form replaces the other buttons. Google stays one tap away below it. */
+  .js .card[data-step="email"] .back { display:block; }
+  .js .card[data-step="email"] form { display:block; order:3; }
+  .js .card[data-step="email"] .or-a { display:flex; order:4; }
+  .js .card[data-step="email"] .btn-google { order:5; margin-top:0; }
+  .js .card[data-step="email"] .or-b, .js .card[data-step="email"] .toggle, .js .card[data-step="email"] .btn-create { display:none; }
+  .js .card[data-step="email"] .sub { display:none; }
+  .js .card[data-step="email"] .field:first-child { margin-top:1.8rem; }
+}
+@keyframes sheet-in { from { transform: translateY(8%); } to { transform:none; } }
+@media (prefers-reduced-motion: reduce) { .js .card { animation:none; } }
+/* A short window (or the keyboard open) loses the paragraph first, then the small print, so the sheet always fits. */
+@media (max-width: 1179.98px) and (max-height: 760px) { .js .lead { display:none; } .js .from { display:none; } }
+@media (max-width: 1179.98px) and (max-height: 600px) { .js .kicker, .js .headline, .js .art { display:none; } .js .card h1 { font-size:3.2rem; } .js .sub { display:none; } }
+
+/* ---------- desktop ---------- */
+@media (min-width: 1180px) {
+  .page { align-items:flex-start; }
+  .stage { width:100vw; height:calc(100vw * 941 / 1672); min-height:0; }
+  .logo { display:none; }
+  .dots { width:24rem; height:16rem; }
+  .kicker { left:9.9rem; top:14.6rem; font-size:2.4rem; letter-spacing:.05em; }
+  .headline { left:9.9rem; top:17.2rem; font-size:7rem; letter-spacing:-.005em; }
+  .headline .white { height:7.2rem; line-height:7.2rem; }
+  .headline .l1 { letter-spacing:.053em; } .headline .l2 { letter-spacing:.03em; } .headline .l3 { letter-spacing:-.012em; }
+  .headline .hl { height:6.4rem; line-height:6.6rem; padding:0 1rem; border-radius:1.1rem; margin-bottom:-.15rem; }
+  .lead { left:9.8rem; top:46.2rem; width:40rem; font-size:1.97rem; line-height:2.8rem; }
+  .lead .ln { display:block; white-space:nowrap; }
+  .from { left:60.2rem; top:10rem; }
+  .from p { font-size:4.2rem; line-height:3.8rem; }
+  .from svg { left:4.7rem; top:12.5rem; width:11rem; height:4.2rem; }
+  .art { left:0; top:24.6rem; width:96.8rem; -webkit-mask-image: linear-gradient(to right, #000 0, #000 95%, transparent 100%); mask-image: linear-gradient(to right, #000 0, #000 95%, transparent 100%); }
+  .ground { display:block; position:absolute; left:96.8rem; top:76rem; width:70.4rem; }
+  .card { left:97.3rem; top:7.2rem; width:60.5rem; height:66.8rem; border-radius:5.8rem; padding:3.3rem 5.8rem 0 5.8rem; text-align:left; }
+  .pill { height:4.2rem; margin-left:-.3rem; font-size:1.7rem; padding:0 1.9rem 0 1.4rem; }
+  .pill svg { width:2.4rem; height:2.4rem; }
+  .card h1 { margin-top:1.4rem; font-size:3.6rem; letter-spacing:-.01em; }
+  .sub { font-size:1.6rem; margin-top:.9rem; white-space:nowrap; }
+  .field { margin-top:2.8rem; } .field + .field { margin-top:1.4rem; }
+  .field svg.lead-icon { left:1.8rem; width:3.4rem; height:3.4rem; margin-top:-1.7rem; }
+  .field input { height:5.2rem; border-radius:1.2rem; padding:0 5.2rem 0 6.5rem; font-size:1.8rem; }
+  .eye { width:4.4rem; height:4.4rem; margin-top:-2.2rem; right:1rem; }
+  .btn { height:5.2rem; font-size:1.9rem; }
+  .btn-primary { margin:2rem 0 0 .2rem; width:calc(100% - .4rem); font-size:2rem; }
+  .btn-google svg { width:2.9rem; height:2.9rem; }
+  .or { margin:1.6rem 0; font-size:1.55rem; line-height:2rem; }
+  .btn-outline { height:5rem; }
+  .again { text-align:center; font-size:1.7rem; margin-top:2.9rem; }
+  .again a svg { width:2rem; height:2rem; }
+  .benefits { display:flex; position:absolute; left:97.9rem; top:76.4rem; width:60.5rem; height:8.6rem; }
+  .benefit { flex:1; text-align:center; font-size:1.5rem; line-height:1.9rem; color:#ebe7da; position:relative; }
+  .benefit + .benefit::before { content:""; position:absolute; left:0; top:.2rem; height:7.4rem; width:.1rem; background:rgba(255,255,255,.3); }
+  .benefit svg { width:4.2rem; height:4.2rem; margin:0 auto -.2rem; color:#fff; stroke-width:1.3; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="stage">
+    <div class="hero">
+    <div class="dots" aria-hidden="true"></div>
+    <a class="logo" href="{% url 'index' %}"><img src="{% static 'images/seller-login/logo.png' %}" alt="Graam Factory. Bharat for the globe."></a>
+
+    <p class="kicker">Sell with purpose</p>
+    <h2 class="headline"><span class="white">YOUR HANDS</span><span class="hl l1">BUILD A</span><span class="hl l2">BRIGHTER</span><span class="hl l3">TOMORROW.</span></h2>
+    <p class="lead"><span class="ln">Join Graam Factory and bring your </span><span class="ln">products, your story and your village </span><span class="ln">to customers across Bharat and beyond.</span></p>
+    <div class="from" aria-hidden="true"><p>From<br>Bharat<br>to the<br>World</p><svg viewBox="0 0 90 30"><path d="M2 28 C 30 24, 60 14, 88 3"/></svg></div>
+
+    <picture>
+      <source media="(min-width: 1180px)" srcset="{% static 'images/seller-login/hero-desktop.png' %}">
+      <img class="art" src="{% static 'images/seller-login/hero-mobile.png' %}" alt="A woman from a village in Bharat smiling as she weaves a basket, with a note that says Real People. Real Products. A Brighter Tomorrow.">
+    </picture>
+    <img class="ground" src="{% static 'images/seller-login/ground-desktop.png' %}" alt="">
+    </div>
+
+    <main class="card" id="login" aria-labelledby="login-title" data-step="{{ step }}">
+      <button type="button" class="back" id="back" aria-label="Back to the other ways to log in"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+      <span class="pill"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9l1.2-4.4A1 1 0 0 1 6.2 4h11.6a1 1 0 0 1 1 .6L20 9"/><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9"/><path d="M5 12v8h14v-8"/><path d="M9.5 20v-5h5v5"/></svg>Seller Dashboard</span>
+      <h1 id="login-title">Log in to Graam Factory</h1>
+      <p class="sub">Manage your products, orders and business — all in one place.</p>
+
+      <form method="post" action="{% url 'login' %}" id="login-form" novalidate>
+        {% csrf_token %}
+        <div class="field">
+          <svg class="lead-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="5" width="18" height="14" rx="2.5"/><path d="M3.5 7l8.5 6 8.5-6"/></svg>
+          <label class="sr-only" for="email">Email address</label>
+          <input id="email" name="email" type="email" autocomplete="email" placeholder="Email address" value="{{ email }}" required>
+        </div>
+        <div class="field">
+          <svg class="lead-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/></svg>
+          <label class="sr-only" for="password">Password</label>
+          <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Password" required>
+          <button type="button" class="eye" id="eye" aria-label="Show password" aria-pressed="false">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6.5 9-6.5S21 12 21 12s-3.5 6.5-9 6.5S3 12 3 12z"/><circle cx="12" cy="12" r="2.8"/><path id="eye-slash" d="M4 4l16 16"/></svg>
+          </button>
+        </div>
+        {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+        {% for message in messages %}<p class="error" role="alert">{{ message }}</p>{% endfor %}
+        <button class="btn btn-primary" type="submit">Log In <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
+      </form>
+
+      <div class="or or-a">or</div>
+      <a class="btn btn-outline btn-google" href="{{ google_login_url }}">
+        <svg viewBox="0 0 48 48" aria-hidden="true"><path fill="#4285F4" d="M45.1 24.5c0-1.6-.1-3.1-.4-4.5H24v9h11.8c-.5 2.7-2 5-4.3 6.5v5.4h7C42.6 37 45.1 31.3 45.1 24.5z"/><path fill="#34A853" d="M24 46c5.9 0 10.8-2 14.4-5.3l-7-5.4c-2 1.3-4.5 2.1-7.4 2.1-5.7 0-10.5-3.8-12.2-9H4.5v5.6C8.1 40.9 15.4 46 24 46z"/><path fill="#FBBC05" d="M11.8 28.4c-.4-1.3-.7-2.7-.7-4.4s.3-3.1.7-4.4v-5.6H4.5C3 16.9 2 20.3 2 24s1 7.1 2.5 10l7.3-5.6z"/><path fill="#EA4335" d="M24 10.7c3.2 0 6.1 1.1 8.4 3.3l6.2-6.2C34.8 4.2 29.9 2 24 2 15.4 2 8.1 7.1 4.5 14l7.3 5.6c1.7-5.2 6.5-9 12.2-9z"/></svg>
+        Continue with Google
+      </a>
+      <div class="or or-b">or</div>
+      <button type="button" class="btn btn-primary toggle" id="to-email" aria-controls="login-form">Log in with email <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
+      <a class="btn btn-outline btn-create" href="{{ google_login_url }}">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="8" r="3.6"/><path d="M3 20c.4-3.6 3.1-5.6 6.5-5.6s6.1 2 6.5 5.6"/><path d="M19 8v6M16 11h6"/></svg>
+        Create a New Account
+      </a>
+      <p class="again">Already have an account? <a href="#email">Log in here <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></a></p>
+    </main>
+
+    <div class="benefits" aria-label="Why sell with Graam Factory">
+      <div class="benefit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 9l1.2-4.4A1 1 0 0 1 6.2 4h11.6a1 1 0 0 1 1 .6L20 9"/><path d="M4 9a2.7 2.7 0 0 0 5.3 0 2.7 2.7 0 0 0 5.4 0A2.7 2.7 0 0 0 20 9"/><path d="M5 12v8h14v-8"/><path d="M9.5 20v-5h5v5"/></svg>Showcase<br>Your Products</div>
+      <div class="benefit"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="12" width="4" height="8" rx="1"/><rect x="10" y="7" width="4" height="13" rx="1"/><rect x="16.5" y="3.5" width="4" height="16.5" rx="1"/></svg>Reach<br>New Customers</div>
+      <div class="benefit"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="8" r="3"/><circle cx="5.5" cy="10" r="2.2"/><circle cx="18.5" cy="10" r="2.2"/><path d="M6.5 20c.2-3.4 2.5-5.3 5.5-5.3s5.3 1.9 5.5 5.3"/><path d="M2 18c.2-2.4 1.6-3.8 3.6-3.9M22 18c-.2-2.4-1.6-3.8-3.6-3.9"/></svg>Grow<br>Your Business</div>
+      <div class="benefit"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20.5S3.5 15.4 3.5 9.2A4.7 4.7 0 0 1 12 6.6a4.7 4.7 0 0 1 8.5 2.6c0 6.2-8.5 11.3-8.5 11.3z"/></svg>Keep Your<br>Identity &amp; Story</div>
+    </div>
+  </div>
+</div>
+<script>
+(function () {
+  var eye = document.getElementById('eye'), input = document.getElementById('password'), slash = document.getElementById('eye-slash');
+  function sync() { slash.style.display = input.type === 'password' ? '' : 'none'; }
+  eye.addEventListener('click', function () {
+    var show = input.type === 'password';
+    input.type = show ? 'text' : 'password';
+    eye.setAttribute('aria-pressed', show ? 'true' : 'false');
+    eye.setAttribute('aria-label', show ? 'Hide password' : 'Show password');
+    sync();
+  });
+  sync();
+
+  // One-screen mobile sheet: choose how to log in, then (if email) the two fields.
+  var card = document.getElementById('login'), toEmail = document.getElementById('to-email'), back = document.getElementById('back');
+  function go(step) {
+    card.setAttribute('data-step', step);
+    if (step === 'email') { setTimeout(function () { document.getElementById('email').focus({ preventScroll: true }); }, 60); }
+  }
+  toEmail.addEventListener('click', function () { go('email'); });
+  back.addEventListener('click', function () { go('choose'); });
+  // On a wide screen the whole form is always shown, so the step never matters there.
+})();
+</script>
+</body>
+</html>

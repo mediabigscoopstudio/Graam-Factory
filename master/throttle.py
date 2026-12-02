@@ -18,17 +18,17 @@ def client_ip(request):
     return request.META.get('REMOTE_ADDR', '')
 
 
-def _key(request, email):
+def _key(request, email, scope='master-login'):
     raw = f'{client_ip(request)}|{(email or "").strip().lower()}|{settings.SECRET_KEY}'
-    return 'master-login:' + hashlib.sha256(raw.encode('utf-8')).hexdigest()
+    return f'{scope}:' + hashlib.sha256(raw.encode('utf-8')).hexdigest()
 
 
-def is_locked(request, email):
-    return (cache.get(_key(request, email)) or 0) >= MAX_FAILURES
+def is_locked(request, email, scope='master-login'):
+    return (cache.get(_key(request, email, scope)) or 0) >= MAX_FAILURES
 
 
-def record_failure(request, email):
-    key = _key(request, email)
+def record_failure(request, email, scope='master-login'):
+    key = _key(request, email, scope)
     cache.add(key, 0, WINDOW_SECONDS)
     try:
         cache.incr(key)
@@ -36,5 +36,5 @@ def record_failure(request, email):
         cache.set(key, 1, WINDOW_SECONDS)
 
 
-def clear_failures(request, email):
-    cache.delete(_key(request, email))
+def clear_failures(request, email, scope='master-login'):
+    cache.delete(_key(request, email, scope))

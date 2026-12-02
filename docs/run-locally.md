@@ -97,7 +97,10 @@ Modern browsers send `*.localhost` to 127.0.0.1. If yours does not, add this lin
 Master login is email and password only. There is no Google sign-in on the master host. Five wrong attempts lock that email and IP for 15 minutes.
 
 ### Seller screens (seller host)
-Base URL `http://seller.localhost:8000`. Sign in with Google (an account that signs in becomes a seller with a draft profile), or
+Base URL `http://seller.localhost:8000`. The login page at `/login/` follows the approved desktop and mobile mockups: email and password
+(five wrong tries lock that email for 15 minutes), Continue with Google, and Create a New Account (which starts Google sign-up).
+Its illustration is cut from the mockups into `static/images/seller-login/`; replace those files with the original artwork when you have it
+(`scripts/cut_login_art.py` shows how they were made). Sign in with Google (an account that signs in becomes a seller with a draft profile), or
 look at the demo sellers without Google:
 ```
 python manage.py seed_demo_data

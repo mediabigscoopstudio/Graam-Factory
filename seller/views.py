@@ -1,12 +1,15 @@
 from django.shortcuts import redirect, render
 from django_hosts.resolvers import reverse
 
+from django.contrib.auth import authenticate, login
 from django.db.models import Count
+from django.utils import timezone
 
 from catalogue import constants as c
 from catalogue.models import Product
 from accounts.redirects import get_post_login_redirect
 from accounts.views import portal_index
+from master import throttle
 
 from .access import seller_required
 from .selectors import latest_reason
@@ -17,11 +20,38 @@ def index_view(request):
     return portal_index(request, 'seller')
 
 
+SELLER_LOGIN_SCOPE = 'seller-login'
+BAD_LOGIN = ('That email and password do not match a seller account. '
+             'If you joined with Google, use Continue with Google.')
+LOCKED_LOGIN = 'Too many tries. Please wait 15 minutes, or use Continue with Google.'
+
+
 def login_view(request):
+    """Seller sign-in: email and password, or Google. Wrong tries are counted per email and address, like master."""
     if request.user.is_authenticated:
         return redirect(get_post_login_redirect(request.user, 'seller'))
     google_login_url = reverse('accounts:google_login_start', host='www') + '?intent=seller'
-    return render(request, 'seller/login.html', {'google_login_url': google_login_url})
+    context = {'google_login_url': google_login_url, 'email': '', 'error': '', 'step': 'choose'}
+    if request.GET.get('step') == 'email':
+        context['step'] = 'email'      # a link straight to the email form on a phone
+    if request.method == 'POST':
+        email = (request.POST.get('email') or '').strip()
+        password = request.POST.get('password') or ''
+        context['email'] = email
+        if throttle.is_locked(request, email, SELLER_LOGIN_SCOPE):
+            context['error'] = LOCKED_LOGIN
+        else:
+            user = authenticate(request, username=email, password=password) if email and password else None
+            if user is not None and user.is_active and user.is_seller:
+                throttle.clear_failures(request, email, SELLER_LOGIN_SCOPE)
+                user.last_login_at = timezone.now()
+                user.save(update_fields=['last_login_at'])
+                login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+                return redirect(get_post_login_redirect(user, 'seller'))
+            throttle.record_failure(request, email, SELLER_LOGIN_SCOPE)
+            context['error'] = BAD_LOGIN
+        context['step'] = 'email'          # a wrong try keeps the person on the form, with the message
+    return render(request, 'seller/login.html', context)
 
 
 @seller_required
