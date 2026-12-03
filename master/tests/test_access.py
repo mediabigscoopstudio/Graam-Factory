@@ -200,7 +200,8 @@ class SessionScopeTests(MasterHostTestCase):
         SellerProfile.objects.create(user=seller, approval_status='APPROVED')
         self.client.force_login(seller)
         response = self.client.get('/dashboard/', HTTP_HOST=host_header('master'))
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 302)      # a non-master session is not read on the master host
+        self.assertIn('/login/', response.url)
 
     def test_master_is_rechecked_on_every_request(self):
         master = self.make_master('revoke@example.com')

@@ -72,7 +72,8 @@ class DocumentStreamTests(PrivateMediaMixin, MasterHostTestCase):
     def test_seller_cannot_stream_their_own_document(self):
         self.client.force_login(self.profile.user)
         response = self.master_get(self.url)
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 302)      # a non-master session is not read on the master host
+        self.assertIn('/login/', response.url)
         self.assertFalse(AuditLog.objects.filter(action='SELLER_DOCUMENT_VIEWED').exists())
 
     def test_anonymous_is_redirected_and_no_bytes_leave(self):
@@ -89,4 +90,4 @@ class DocumentStreamTests(PrivateMediaMixin, MasterHostTestCase):
         agent = self.make_user('stream-agent@example.com')
         StaffProfile.objects.create(user=agent, role=StaffProfile.SUPPORT_AGENT)
         self.client.force_login(agent)
-        self.assertEqual(self.master_get(self.url).status_code, 403)
+        self.assertEqual(self.master_get(self.url).status_code, 302)      # not read on the master host: sent to log in

@@ -33,12 +33,14 @@ class PortalAccessMiddlewareTests(HostTestCase):
     def test_customer_cannot_reach_master_dashboard(self):
         self._login('customer@example.com')
         response = self.client.get('/dashboard/', HTTP_HOST=host_header('master'))
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 302)      # a non-master session is not read on the master host
+        self.assertIn('/login/', response.url)
 
     def test_seller_cannot_reach_master_dashboard(self):
         self._login('seller@example.com')
         response = self.client.get('/dashboard/', HTTP_HOST=host_header('master'))
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 302)      # a non-master session is not read on the master host
+        self.assertIn('/login/', response.url)
 
     def test_seller_can_reach_own_dashboard(self):
         self._login('seller@example.com')
@@ -57,7 +59,8 @@ class PortalAccessMiddlewareTests(HostTestCase):
     def test_support_agent_cannot_reach_master_dashboard(self):
         self._login('agent@example.com')
         response = self.client.get('/dashboard/', HTTP_HOST=host_header('master'))
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 302)      # a non-master session is not read on the master host
+        self.assertIn('/login/', response.url)
 
     def test_admin_cannot_reach_support_dashboard_by_default(self):
         self._login('admin@example.com')
@@ -67,7 +70,8 @@ class PortalAccessMiddlewareTests(HostTestCase):
     def test_admin_role_cannot_reach_master_dashboard_because_master_is_superuser_only(self):
         self._login('admin@example.com')
         response = self.client.get('/dashboard/', HTTP_HOST=host_header('master'))
-        self.assertEqual(response.status_code, 403)
+        self.assertEqual(response.status_code, 302)      # a non-master session is not read on the master host
+        self.assertIn('/login/', response.url)
 
     def test_superuser_super_admin_can_reach_master_dashboard(self):
         master = User.objects.create_superuser(email='master@example.com', password='pw12345!')

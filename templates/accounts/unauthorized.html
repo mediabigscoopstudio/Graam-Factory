@@ -1,7 +1,9 @@
 {% extends "base/_auth_base.html" %}
-{% block title %}Unauthorized — Graam Factory{% endblock %}
+{% block title %}Unauthorized — Graam Factory  {% if request.user.is_authenticated %}<p class="auth-footnote">You are signed in as <strong>{{ request.user.email }}</strong>. This page is for a different kind of account. Sign out and sign in with the right one, or use a separate browser window.</p>{% endif %}
+{% endblock %}
 {% block content %}
   <p class="auth-eyebrow">Graam Factory</p>
   <h1 class="auth-title">You don't have access here</h1>
   <p class="auth-footnote">Your account isn't authorized for this portal. If you think this is a mistake, contact support.</p>
+  {% if request.user.is_authenticated %}<p class="auth-footnote">You are signed in as <strong>{{ request.user.email }}</strong>. This page is for a different kind of account. Sign out and sign in with the right one, or use a separate browser window.</p>{% endif %}
 {% endblock %}

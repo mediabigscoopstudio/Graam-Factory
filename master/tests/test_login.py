@@ -25,7 +25,9 @@ class MasterLoginTests(MasterHostTestCase):
         self.make_master('login-ok@example.com')
         response = self._login('login-ok@example.com')
         self.assertEqual(response.status_code, 302)
-        self.assertIn(SESSION_KEY, self.client.session)
+        from django.contrib.sessions.backends.db import SessionStore
+        from accounts.middleware import MASTER_SESSION_COOKIE
+        self.assertIn(SESSION_KEY, SessionStore(self.client.cookies[MASTER_SESSION_COOKIE].value))
         self.assertTrue(AuditLog.objects.filter(action='MASTER_LOGIN_SUCCESS').exists())
 
     def test_wrong_password_shows_generic_message_and_is_audited(self):

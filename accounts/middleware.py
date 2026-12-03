@@ -1,3 +1,4 @@
+from django.conf import settings
 from django.http import HttpResponseForbidden
 from django.shortcuts import redirect
 from django.template import loader
@@ -49,3 +50,37 @@ class PortalAccessMiddleware:
     def _forbidden(self, request):
         template = loader.get_template('403.html')
         return HttpResponseForbidden(template.render({}, request))
+
+
+MASTER_SESSION_COOKIE = 'gf_master_sessionid'
+
+
+class MasterSessionCookieMiddleware:
+    """Gives the master dashboard its own login cookie, so it never shares a session with the seller or customer sites.
+
+    The normal session cookie is shared by every subdomain, which means one browser holds one login at a time: signing
+    in as a seller on seller.* would end the master login on master.*, and the master (a superuser, not a seller) opening
+    a seller link would be turned away. On the master host this renames the cookie on the way in and again on the way
+    out, and keeps it to that one host. It must sit after HostsRequestMiddleware and before SessionMiddleware.
+    """
+
+    def __init__(self, get_response):
+        self.get_response = get_response
+
+    def __call__(self, request):
+        host = getattr(request, 'host', None)
+        if not (host and host.name == 'master'):
+            return self.get_response(request)
+        name = settings.SESSION_COOKIE_NAME
+        request.COOKIES.pop(name, None)                  # the shared cookie is never read on the master host
+        if MASTER_SESSION_COOKIE in request.COOKIES:
+            request.COOKIES[name] = request.COOKIES[MASTER_SESSION_COOKIE]
+        response = self.get_response(request)
+        if name in response.cookies:
+            morsel = response.cookies.pop(name)
+            response.cookies[MASTER_SESSION_COOKIE] = morsel.value
+            renamed = response.cookies[MASTER_SESSION_COOKIE]
+            for key, value in morsel.items():
+                renamed[key] = value
+            renamed['domain'] = ''                       # this host only
+        return response

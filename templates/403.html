@@ -1,7 +1,9 @@
 {% extends "base/_auth_base.html" %}
-{% block title %}403 Forbidden — Graam Factory{% endblock %}
+{% block title %}403 Forbidden — Graam Factory  {% if request.user.is_authenticated %}<p class="auth-footnote">You are signed in as <strong>{{ request.user.email }}</strong>. This page is for a different kind of account. Sign out and sign in with the right one, or use a separate browser window.</p>{% endif %}
+{% endblock %}
 {% block content %}
   <p class="auth-eyebrow">Graam Factory</p>
   <h1 class="auth-title">403 — Forbidden</h1>
   <p class="auth-footnote">You don't have permission to access this page.</p>
+  {% if request.user.is_authenticated %}<p class="auth-footnote">You are signed in as <strong>{{ request.user.email }}</strong>. This page is for a different kind of account. Sign out and sign in with the right one, or use a separate browser window.</p>{% endif %}
 {% endblock %}

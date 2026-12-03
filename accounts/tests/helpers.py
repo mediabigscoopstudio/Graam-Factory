@@ -1,4 +1,6 @@
 """Shared factory helpers for accounts tests. Keep setup here, not copy-pasted."""
+from django.conf import settings
+
 from accounts.models import SellerProfile, StaffProfile, User
 from accounts.permissions import MASTER_SESSION_KEY
 
@@ -30,3 +32,7 @@ def sign_in_master(client, user):
     session = client.session
     session[MASTER_SESSION_KEY] = user.pk
     session.save()
+    # The master host reads its own cookie, not the shared one.
+    from accounts.middleware import MASTER_SESSION_COOKIE
+    client.cookies[MASTER_SESSION_COOKIE] = client.cookies[settings.SESSION_COOKIE_NAME].value
+    del client.cookies[settings.SESSION_COOKIE_NAME]       # as in the browser: the master login is not in the shared cookie
