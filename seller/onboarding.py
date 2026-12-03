@@ -6,6 +6,7 @@ call a service and show the result.
 """
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.views.decorators.http import require_POST
 from django.urls import reverse
@@ -178,19 +179,29 @@ def confirm_view(request):
     form = DeclarationForm(request.POST or None)
     if request.method == 'POST':
         if form.is_valid() and form.cleaned_data['accept']:
+            verification.record_declaration(request)
             try:
                 verification.send_code(request, request.user)
             except ValidationError as error:
-                if not verification.seconds_until_resend(request):
+                if not verification.has_live_code(request):
                     messages.error(request, _text(error))
-                # inside the resend wait the earlier code still works, so carry on to the code page
-            verification.record_declaration(request)
             return _go('onboarding_verify')
         messages.error(request, 'Please read the declaration and tick the box to continue.')
     return _step_page(request, services.STEP_CONFIRM, 'seller/onboarding/confirm.html', {
         'declaration': form, 'rows': services.document_checklist(seller),
         'applications': SellerCategory.objects.filter(seller=seller).select_related('category'),
         'ship_from': seller.ship_from_addresses.filter(is_default=True).first(), 'email': request.user.email})
+
+
+def _code_state(request):
+    """Seconds left on the live code, making a fresh one if it has run out. Returns (seconds, problem_text)."""
+    problem = ''
+    if not verification.has_live_code(request):
+        try:
+            verification.send_code(request, request.user)
+        except ValidationError as error:
+            problem = _text(error)
+    return verification.seconds_left(request), problem
 
 
 @seller_required
@@ -200,29 +211,41 @@ def verify_view(request):
     if not verification.declaration_recorded(request):
         return _go('onboarding_confirm')
     form = CodeForm(request.POST or None)
+    problem = ''
     if request.method == 'POST' and form.is_valid():
         try:
             verification.check_code(request, request.user, form.cleaned_data['code'])
             services.submit_application(request.seller, actor=request.user, request=request)
+        except verification.CodeExpired:
+            messages.error(request, 'That code has run out, so we emailed you a new one. Only the newest code works.')
+            form = CodeForm()
         except (ValidationError, PermissionDenied) as error:
             messages.error(request, _text(error))
         else:
             request.session[WELCOME_KEY] = True
             return _go('onboarding_welcome')
+    left, problem = _code_state(request)
     return _step_page(request, services.STEP_CODE, 'seller/onboarding/verify.html', {
-        'form': form, 'email': request.user.email, 'wait': verification.seconds_until_resend(request)})
+        'form': form, 'email': request.user.email, 'left': left, 'problem': problem,
+        'lifetime': verification.CODE_LIFETIME})
 
 
 @require_POST
 @seller_required
 def resend_code_view(request):
+    """Used by the page when the countdown ends (it asks for JSON), and as a plain form."""
+    wants_json = request.headers.get('X-Requested-With') == 'fetch'
     if (blocked := _guard(request, services.STEP_CODE - 1)):
-        return blocked
+        return JsonResponse({'ok': False, 'message': 'Please reload the page.'}, status=409) if wants_json else blocked
     try:
         verification.send_code(request, request.user)
-        messages.success(request, 'We sent you a new code.')
+        ok, message = True, 'A new code was emailed. Only the newest code works.'
     except ValidationError as error:
-        messages.error(request, _text(error))
+        ok, message = False, _text(error)
+    left = verification.seconds_left(request)
+    if wants_json:
+        return JsonResponse({'ok': ok, 'message': message, 'left': left})
+    (messages.success if ok else messages.error)(request, message)
     return _go('onboarding_verify')
 
 

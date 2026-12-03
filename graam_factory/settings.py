@@ -206,7 +206,7 @@ else:
             'BACKEND': 'django.core.mail.backends.console.EmailBackend',
         },
     }
-DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_DEFAULT_FROM_EMAIL', 'Graam Factory <no-reply@graamfactory.com>')
+DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_DEFAULT_FROM_EMAIL', 'Graam Factory <support@graamfactory.com>')
 
 # Links in emails: http while developing, https otherwise, unless DJANGO_URL_SCHEME says so.
 URL_SCHEME = os.environ.get('DJANGO_URL_SCHEME') or ('http' if DEBUG else 'https')

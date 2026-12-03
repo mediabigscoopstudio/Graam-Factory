@@ -1,6 +1,8 @@
 {% extends "master/base.html" %}
 {% load gf_ui %}
 {% block content %}
+<div data-gf-live-every="3000">
+<p class="gf-live-bar"><span class="gf-live-pill"><i aria-hidden="true"></i> Live</span> <span class="gf-muted">Updated <b data-gf-live-clock>just now</b>. This page refreshes itself every few seconds.</span></p>
 {% include "ui/page_header.html" with eyebrow="Platform health" title="Overview" subtitle="Everything here comes from the database. Figures for orders and payments appear once those parts of the platform are built." %}
 
 <section class="gf-grid gf-grid--stats" aria-label="Sellers by status">
@@ -94,4 +96,5 @@
       <div class="gf-pagination"><a href="{% url 'audit_list' %}">Open the full audit log</a></div>
     </div>
 </section>
+</div>
 {% endblock %}

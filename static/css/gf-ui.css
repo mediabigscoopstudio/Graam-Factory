@@ -249,3 +249,10 @@ a.gf-stat:hover { transform: translate(-3px, -3px); box-shadow: var(--shadow-lif
 .gf-progress { position: fixed; top: 0; left: 0; height: 3px; width: 100%; z-index: 1000; background: var(--lime); transform: scaleX(0); transform-origin: left; opacity: 0; pointer-events: none; }
 .gf-progress.is-on { opacity: 1; transform: scaleX(.85); transition: transform 8s cubic-bezier(.1, .8, .2, 1); }
 .gf-btn[disabled] { cursor: progress; }
+.gf-live-bar { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin: 0 0 16px; font-size: 14px; }
+.gf-live-pill { display: inline-flex; align-items: center; gap: 8px; padding: 4px 12px; border: 2px solid var(--ink); background: var(--lime); font-weight: 800; text-transform: uppercase; font-size: 12px; letter-spacing: 0.06em; }
+.gf-live-pill i { width: 9px; height: 9px; border-radius: 50%; background: #0a7a1c; animation: gf-pulse 1.4s ease-in-out infinite; }
+@keyframes gf-pulse { 0%, 100% { box-shadow: 0 0 0 0 rgba(10, 122, 28, .6); } 50% { box-shadow: 0 0 0 7px rgba(10, 122, 28, 0); } }
+.gf-flash { animation: gf-flash 1.6s ease-out; }
+@keyframes gf-flash { 0% { background: var(--pink); transform: scale(1.18); } 100% { background: transparent; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .gf-live-pill i, .gf-flash { animation: none; } }

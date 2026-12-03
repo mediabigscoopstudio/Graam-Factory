@@ -65,6 +65,7 @@
     return { doc: doc, live: doc.getElementById('gf-live') };
   }
   function swapIn(parsed, keepToasts) {
+    var before = [].map.call(root.querySelectorAll('.gf-stat-value'), function (el) { return el.textContent; });
     var oldToasts = root.querySelector('.gf-toasts');
     var fresh = parsed.live.cloneNode(true);
     var freshToasts = fresh.querySelector('.gf-toasts');
@@ -76,6 +77,11 @@
       while (freshToasts.firstChild) { box.appendChild(freshToasts.firstChild); }
     }
     document.title = parsed.doc.title || document.title;
+    // A number that changed lights up for a moment, so a live change is easy to spot.
+    root.querySelectorAll('.gf-stat-value').forEach(function (el, i) {
+      if (before.length === root.querySelectorAll('.gf-stat-value').length && before[i] !== el.textContent) { el.classList.add('gf-flash'); }
+    });
+    stamp();
     dirty = false;
     lastHash = fingerprint(parsed.live);
     document.dispatchEvent(new CustomEvent('gf:swapped'));
@@ -173,7 +179,19 @@
   });
 
   // ----- live refresh ------------------------------------------------------------------------------------------
-  function schedule() { clearTimeout(pollTimer); pollTimer = setTimeout(poll, POLL_MS); }
+  function everyMs() {
+    // A page can ask to be checked more often (the master overview does) with data-gf-live-every="3000".
+    var el = root.querySelector('[data-gf-live-every]');
+    var ms = el ? parseInt(el.getAttribute('data-gf-live-every'), 10) : 0;
+    return ms >= 2000 ? ms : POLL_MS;
+  }
+  function stamp() {
+    var now = new Date(), pad = function (n) { return (n < 10 ? '0' : '') + n; };
+    root.querySelectorAll('[data-gf-live-clock]').forEach(function (el) {
+      el.textContent = pad(now.getHours()) + ':' + pad(now.getMinutes()) + ':' + pad(now.getSeconds());
+    });
+  }
+  function schedule() { clearTimeout(pollTimer); pollTimer = setTimeout(poll, everyMs()); }
   function poll() {
     if (userIsBusy() || excluded(location.href)) { schedule(); return; }
     busy = true;
@@ -186,7 +204,7 @@
       var moved = res.url !== shownUrl;                  // for example a waiting page that became the dashboard
       var hash = fingerprint(parsed.live);
       if (lastHash === null && !moved) { lastHash = hash; return; }
-      if (!moved && hash === lastHash) { mergeToasts(parsed); return; }
+      if (!moved && hash === lastHash) { stamp(); mergeToasts(parsed); return; }
       if (userIsBusy()) { mergeToasts(parsed); return; }
       var y = window.scrollY;
       swapIn(parsed, true);

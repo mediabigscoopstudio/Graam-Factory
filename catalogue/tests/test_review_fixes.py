@@ -172,11 +172,13 @@ class AdminIsReadOnlyTests(MasterHostTestCase):
         self.assertEqual(after, before)
         self.assertEqual(self.product.title, 'Test Pickle')
 
-    def test_product_admin_has_no_add_or_delete_and_every_field_is_read_only(self):
+    def test_product_admin_has_no_add_only_superusers_delete_and_every_field_is_read_only(self):
         admin = ProductAdmin(Product, None)
         request = type('R', (), {'user': self.master})()
         self.assertFalse(admin.has_add_permission(request))
-        self.assertFalse(admin.has_delete_permission(request, self.product))
+        self.assertTrue(admin.has_delete_permission(request, self.product))       # the master superuser may delete
+        staff = type('R', (), {'user': type('U', (), {'is_active': True, 'is_superuser': False})()})()
+        self.assertFalse(admin.has_delete_permission(staff, self.product))        # nobody else may
         for field in ('status', 'category', 'moderated_by', 'moderated_at', 'rejection_reason', 'rejection_code',
                       'review_checklist'):
             self.assertIn(field, admin.readonly_fields)

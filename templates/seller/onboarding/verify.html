@@ -1,14 +1,52 @@
 {% extends "seller/onboarding/base.html" %}
 {% block body %}
 <div class="ob-card-top"><h1>5. Email code</h1></div>
-<p class="ob-lead">We sent a 6-digit code to <strong>{{ email }}</strong>. It works for 10 minutes. Enter it to send your application to the Graam Factory team.</p>
-<form method="post" action="{% url 'onboarding_verify' %}" novalidate>{% csrf_token %}
+<p class="ob-lead">We emailed a 6-digit code to <strong>{{ email }}</strong>. Each code works for <strong>{{ lifetime }} seconds</strong>. When it runs out, a new one is sent automatically, and <strong>only the newest code works</strong>.</p>
+
+<div class="ob-timer" id="timer" data-left="{{ left }}" data-lifetime="{{ lifetime }}" data-resend="{% url 'onboarding_resend' %}" data-locked="{% if problem %}1{% endif %}">
+  <svg viewBox="0 0 100 100" aria-hidden="true"><circle class="ob-ring-bg" cx="50" cy="50" r="44"/><circle class="ob-ring" id="ring" cx="50" cy="50" r="44"/></svg>
+  <div class="ob-timer-text"><b id="secs">{{ left }}</b><small>seconds left</small></div>
+</div>
+<p class="ob-live" id="live" role="status" aria-live="polite">{% if problem %}{{ problem }}{% else %}Check your inbox for the newest email.{% endif %}</p>
+
+<form method="post" action="{% url 'onboarding_verify' %}" novalidate id="codeform">{% csrf_token %}
   <div class="ob-field"><label for="{{ form.code.id_for_label }}">{{ form.code.label }}</label>{{ form.code }}
     {% if form.code.errors %}<ul class="gf-errorlist">{% for error in form.code.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}</div>
   <div class="ob-actions"><a class="ob-btn ob-btn--ghost" href="{% url 'onboarding_confirm' %}">&larr; Back</a><button class="ob-btn" type="submit">Send my application</button></div>
 </form>
-<form method="post" action="{% url 'onboarding_resend' %}" style="margin-top:14px;">{% csrf_token %}
-  <button class="ob-btn ob-btn--ghost ob-btn--small" type="submit">Send a new code</button>
-  {% if wait %}<span class="ob-help">You can ask again in {{ wait }} seconds.</span>{% endif %}
-</form>
+<noscript><p class="ob-help">Without JavaScript the code is not renewed on its own. Reload this page after {{ lifetime }} seconds to get a new one.</p></noscript>
+<script>
+(function () {
+  var box = document.getElementById('timer'); if (!box) { return; }
+  var secs = document.getElementById('secs'), ring = document.getElementById('ring'), live = document.getElementById('live');
+  var input = document.querySelector('#codeform input[name=code]');
+  var total = parseInt(box.dataset.lifetime, 10), left = parseInt(box.dataset.left, 10) || 0, locked = box.dataset.locked === '1';
+  var ends = Date.now() + left * 1000, busy = false, C = 2 * Math.PI * 44;
+  ring.style.strokeDasharray = C;
+  function csrf() { var f = document.querySelector('#codeform input[name=csrfmiddlewaretoken]'); return f ? f.value : ''; }
+  function paint() {
+    var s = Math.max(0, Math.ceil((ends - Date.now()) / 1000));
+    secs.textContent = s; ring.style.strokeDashoffset = C * (1 - s / total);
+    box.classList.toggle('is-low', s <= 8);
+    return s;
+  }
+  function renew() {
+    if (busy || locked) { return; }
+    busy = true; live.textContent = 'Sending you a new code…';
+    fetch(box.dataset.resend, { method: 'POST', credentials: 'same-origin',
+      headers: { 'X-Requested-With': 'fetch', 'X-CSRFToken': csrf() } })
+      .then(function (r) { return r.json(); })
+      .then(function (d) {
+        live.textContent = d.message;
+        if (d.ok) { ends = Date.now() + d.left * 1000; total = parseInt(box.dataset.lifetime, 10); if (input) { input.value = ''; } box.classList.add('is-fresh'); setTimeout(function () { box.classList.remove('is-fresh'); }, 1200); }
+        else if (d.left > 0) { ends = Date.now() + d.left * 1000; }
+        else { locked = true; }
+      })
+      .catch(function () { live.textContent = 'Could not reach the server. Retrying…'; ends = Date.now() + 3000; })
+      .then(function () { busy = false; });
+  }
+  setInterval(function () { if (paint() === 0) { renew(); } }, 250);
+  paint();
+})();
+</script>
 {% endblock %}

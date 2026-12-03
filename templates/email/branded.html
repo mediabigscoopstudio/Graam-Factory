@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="light">
+<title>{{ heading }}</title>
+</head>
+<body style="margin:0;padding:0;background:#e9e4d6;">
+<div style="display:none;max-height:0;overflow:hidden;opacity:0;color:#e9e4d6;">{{ preheader }}&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;&nbsp;&zwnj;</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0" style="background:#e9e4d6;">
+<tr><td align="center" style="padding:28px 12px;">
+  <table role="presentation" width="600" cellpadding="0" cellspacing="0" border="0" style="width:100%;max-width:600px;background:#faf3e8;border-radius:22px;overflow:hidden;border:1px solid #d9d1bc;">
+    <!-- header -->
+    <tr><td align="center" style="background:#00321d;padding:30px 24px 24px;">
+      <a href="https://www.graamfactory.com" style="text-decoration:none;"><img src="{{ logo_url }}" width="230" alt="Graam Factory" style="display:block;border:0;outline:none;height:auto;max-width:230px;font:900 26px Arial Black,Arial,sans-serif;color:#faf3e8;"></a>
+    </td></tr>
+    <tr><td height="8" style="background:#b7f500;font-size:0;line-height:0;">&nbsp;</td></tr>
+    <tr><td height="4" style="background:#fe32af;font-size:0;line-height:0;">&nbsp;</td></tr>
+    <!-- heading -->
+    <tr><td style="padding:36px 36px 8px;">
+      <h1 style="margin:0;font:900 28px/1.15 'Arial Black',Arial,Helvetica,sans-serif;color:#00321d;text-transform:uppercase;letter-spacing:-.2px;">{{ heading }}</h1>
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" style="margin-top:12px;"><tr><td width="64" height="5" style="background:#fe32af;border-radius:3px;font-size:0;line-height:0;">&nbsp;</td></tr></table>
+    </td></tr>
+    <!-- body -->
+    <tr><td style="padding:18px 36px 6px;font:16px/1.65 Arial,Helvetica,sans-serif;color:#1b2a1f;">
+      <p style="margin:0 0 14px;font-weight:700;">Hello {{ name }},</p>
+      {% for line in lines %}<p style="margin:0 0 14px;">{{ line }}</p>{% endfor %}
+    </td></tr>
+    {% if code %}
+    <tr><td align="center" style="padding:8px 36px 10px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#00321d;border-radius:18px;">
+        <tr><td align="center" style="padding:22px 12px 6px;font:700 13px Arial,Helvetica,sans-serif;letter-spacing:2px;text-transform:uppercase;color:#b7f500;">{{ code_caption }}</td></tr>
+        <tr><td align="center" style="padding:0 12px 6px;font:900 46px 'Arial Black',Arial,sans-serif;letter-spacing:12px;color:#faf3e8;">{{ code }}</td></tr>
+        {% if code_hint %}<tr><td align="center" style="padding:0 12px 22px;"><span style="display:inline-block;background:#fe32af;color:#fff;font:700 12px Arial,sans-serif;letter-spacing:1px;text-transform:uppercase;padding:6px 14px;border-radius:999px;">{{ code_hint }}</span></td></tr>{% endif %}
+      </table>
+    </td></tr>
+    {% endif %}
+    {% if details %}
+    <tr><td style="padding:4px 36px 10px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0" width="100%" style="background:#fff;border:1px solid #e0d8c4;border-radius:14px;font:15px/1.5 Arial,Helvetica,sans-serif;color:#1b2a1f;">
+        {% for label, value in details %}<tr>
+          <td style="padding:11px 16px;border-bottom:1px solid #efe8d6;font-weight:700;width:38%;color:#00321d;">{{ label }}</td>
+          <td style="padding:11px 16px;border-bottom:1px solid #efe8d6;">{{ value }}</td></tr>{% endfor %}
+      </table>
+    </td></tr>
+    {% endif %}
+    {% if button %}
+    <tr><td align="center" style="padding:14px 36px 10px;">
+      <table role="presentation" cellpadding="0" cellspacing="0" border="0"><tr><td align="center" style="background:#b7f500;border-radius:14px;border-bottom:5px solid #5f8a00;">
+        <a href="{{ button.1 }}" style="display:inline-block;padding:16px 38px;font:900 17px 'Arial Black',Arial,sans-serif;text-transform:uppercase;letter-spacing:.5px;color:#0a1a05;text-decoration:none;">{{ button.0 }} &rarr;</a>
+      </td></tr></table>
+      <p style="margin:14px 0 0;font:12px/1.5 Arial,Helvetica,sans-serif;color:#5c6a58;">Button not working? Copy this link into your browser:<br><a href="{{ button.1 }}" style="color:#00321d;word-break:break-all;">{{ button.1 }}</a></p>
+    </td></tr>
+    {% endif %}
+    {% if note %}<tr><td style="padding:14px 36px 6px;font:13px/1.6 Arial,Helvetica,sans-serif;color:#5c6a58;">{{ note }}</td></tr>{% endif %}
+    <tr><td style="padding:26px 36px 8px;"><table role="presentation" width="100%" cellpadding="0" cellspacing="0" border="0"><tr><td height="1" style="background:#ddd5c0;font-size:0;line-height:0;">&nbsp;</td></tr></table></td></tr>
+    <!-- footer -->
+    <tr><td align="center" style="padding:6px 36px 26px;font:13px/1.6 Arial,Helvetica,sans-serif;color:#4a5a48;">
+      Need help? Write to <a href="mailto:{{ support_email }}" style="color:#00321d;font-weight:700;">{{ support_email }}</a>
+    </td></tr>
+    <tr><td align="center" style="background:#00321d;padding:22px 24px;">
+      <p style="margin:0 0 6px;font:900 13px 'Arial Black',Arial,sans-serif;letter-spacing:3px;text-transform:uppercase;color:#b7f500;">Bharat for the globe</p>
+      <p style="margin:0;font:12px/1.6 Arial,Helvetica,sans-serif;color:#b9c9bd;">&copy; {{ year }} Graam Factory. This is an automated message about your account.</p>
+    </td></tr>
+  </table>
+</td></tr>
+</table>
+</body>
+</html>

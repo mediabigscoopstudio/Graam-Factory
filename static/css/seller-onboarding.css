@@ -77,3 +77,16 @@
 .gf-steps .tick { width:26px; height:26px; border-radius:50%; background:var(--lime); border:2px solid var(--ink); display:grid; place-items:center; font-weight:900; font-size:14px; flex:none; }
 .gf-steps .tick.wait { background:var(--white); border-style:dashed; }
 .sr-only { position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0 0 0 0); white-space:nowrap; }
+
+/* ---- email code: the 30-second ring ---- */
+.ob-timer { position:relative; width:150px; height:150px; margin:6px 0 4px; }
+.ob-timer svg { width:100%; height:100%; transform:rotate(-90deg); }
+.ob-ring-bg { fill:none; stroke:#dfd6bf; stroke-width:8; }
+.ob-ring { fill:none; stroke:var(--ob-green); stroke-width:8; stroke-linecap:round; transition:stroke-dashoffset .3s linear, stroke .3s; }
+.ob-timer.is-low .ob-ring { stroke:var(--ob-pink); }
+.ob-timer.is-fresh .ob-ring { stroke:var(--ob-lime); }
+.ob-timer-text { position:absolute; inset:0; display:grid; place-content:center; text-align:center; }
+.ob-timer-text b { font:900 44px 'Inter Tight', sans-serif; line-height:1; }
+.ob-timer-text small { font-size:12px; font-weight:700; text-transform:uppercase; letter-spacing:.06em; color:#3d4a37; }
+.ob-live { min-height:24px; margin:6px 0 18px; font-weight:700; }
+@media (prefers-reduced-motion:reduce) { .ob-ring { transition:none; } }

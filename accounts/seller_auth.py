@@ -14,7 +14,6 @@ from django.contrib.auth import password_validation
 from django.contrib.auth.tokens import default_token_generator
 from django.core import signing
 from django.core.exceptions import ValidationError
-from django.core.mail import send_mail
 from django.core.validators import validate_email
 from django.db import transaction
 from django.utils import timezone
@@ -23,6 +22,8 @@ from django.utils.http import urlsafe_base64_decode, urlsafe_base64_encode
 from django_hosts.resolvers import reverse
 
 from audit.services import log_event
+
+from .emailing import send_branded_email
 
 from .models import Notification, SellerProfile, User
 
@@ -36,10 +37,6 @@ class LinkInvalid(ValidationError):
 def absolute_url(name, *args, host='seller'):
     """A full link for an email, on the given host (for example the seller dashboard)."""
     return f'{settings.URL_SCHEME}:{reverse(name, args=args, host=host)}'
-
-
-def _send(subject, body, email):
-    send_mail(subject, body, None, [email])
 
 
 # --- sign-up and email confirmation ------------------------------------------------------------------------------
@@ -87,18 +84,24 @@ def sign_up_with_email(*, name, email, password, request=None):
                   object_id=user.pk, request=request)
         _send_confirmation(user)
     else:
-        _send('You already have a Graam Factory account',
-              'Someone used this email to start a seller account, but you already have one.\n\n'
-              f'Log in: {absolute_url("login")}\n'
-              f'Forgot your password? {absolute_url("forgot_password")}\n\n'
-              'If this was not you, you can ignore this message.', user.email)
+        send_branded_email(
+            user.email, 'You already have a Graam Factory account', name=user.first_name,
+            heading='You already have an account',
+            lines=['Someone used this email to start a seller account, but you already have one.',
+                   f'Forgot your password? Reset it here: {absolute_url("forgot_password")}'],
+            button=('Log in', absolute_url('login')),
+            note='If this was not you, you can ignore this message.', preheader='You already have a seller account.')
 
 
 def _send_confirmation(user):
     link = absolute_url('verify_email', verification_token(user))
-    _send('Confirm your email for Graam Factory',
-          f'Hello {user.first_name or "there"},\n\nConfirm your email to finish creating your seller account:\n\n'
-          f'{link}\n\nThis link works for 24 hours. If you did not ask for it, ignore this message.', user.email)
+    send_branded_email(
+        user.email, 'Confirm your email for Graam Factory', name=user.first_name,
+        heading='Confirm your email',
+        lines=['Welcome to Graam Factory! Confirm your email to finish creating your seller account.',
+               'This link works for 24 hours.'],
+        button=('Confirm my email', link), note='If you did not ask for it, ignore this message.',
+        preheader='One tap to finish creating your seller account.')
 
 
 def confirm_email(token, *, request=None):
@@ -133,10 +136,13 @@ def request_password_reset(email, *, request=None):
     link = absolute_url('reset_password', uid, default_token_generator.make_token(user))
     log_event(actor=None, action='PASSWORD_RESET_REQUESTED', app_label='accounts', model='user',
               object_id=user.pk, request=request)
-    _send('Reset your Graam Factory password',
-          f'Hello {user.first_name or "there"},\n\nUse this link to choose a new password:\n\n{link}\n\n'
-          'It works once and for one hour. If you did not ask for it, ignore this message: your password has not changed.',
-          user.email)
+    send_branded_email(
+        user.email, 'Reset your Graam Factory password', name=user.first_name,
+        heading='Reset your password',
+        lines=['Use the button below to choose a new password. The link works once and for one hour.'],
+        button=('Choose a new password', link),
+        note='If you did not ask for it, ignore this message: your password has not changed.',
+        preheader='Choose a new password for your seller account.')
 
 
 def user_for_reset(uidb64, token):
@@ -164,8 +170,12 @@ def reset_password(uidb64, token, new_password, confirm_password, *, request=Non
             body='If this was not you, reset your password again now and tell Graam Factory support.')
         log_event(actor=None, action='PASSWORD_RESET_DONE', app_label='accounts', model='user',
                   object_id=user.pk, request=request)
-    _send('Your Graam Factory password was changed',
-          f'Hello {user.first_name or "there"},\n\nYour password was changed on {timezone.now():%d %b %Y, %H:%M} UTC.\n'
-          'If this was you, nothing more to do. If it was not, reset your password again now:\n\n'
-          f'{absolute_url("forgot_password")}\n', user.email)
+    send_branded_email(
+        user.email, 'Your Graam Factory password was changed', name=user.first_name,
+        heading='Your password was changed',
+        lines=['If this was you, there is nothing more to do.',
+               'If it was not you, reset your password again now.'],
+        details=[('Changed on', f'{timezone.now():%d %b %Y, %H:%M} UTC')],
+        button=('Reset my password', absolute_url('forgot_password')),
+        preheader='Your seller password was just changed.')
     return user

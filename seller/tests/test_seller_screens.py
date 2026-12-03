@@ -276,20 +276,130 @@ class SubmitAndStatusTests(SellerScreenBase):
         self.assertEqual(SellerCategory.objects.get(seller=self.profile).status, SellerCategory.UNDER_REVIEW)
         self.assertNotIn('onboarding_code', self.client.session)
 
-    def test_five_wrong_tries_end_the_code(self):
+    def test_five_wrong_tries_kill_the_code_and_a_new_one_is_sent(self):
+        from django.core import mail
         self.ready()
         self.post('/onboarding/confirm/', {'accept': 'on'})
+        first = self.last_code()
         for _ in range(5):
-            self.post('/onboarding/verify/', {'code': '000000'})
-        response = self.post('/onboarding/verify/', {'code': '000000'})
-        self.assertContains(response, 'Ask for a new code')
+            self.post('/onboarding/verify/', {'code': '000000' if first != '000000' else '000001'})
+        response = self.post('/onboarding/verify/', {'code': first})              # even the right one is too late now
+        self.assertTrue(any('emailed you a new one' in m for m in self.texts(response)))
+        self.assertEqual(len(mail.outbox), 2)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_DRAFT)
+        self.post('/onboarding/verify/', {'code': self.last_code()})
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_UNDER_REVIEW)
+
+    def clock_at(self, offset=0):
+        """Freeze the code clock, so a test can move past the 30 seconds without waiting."""
+        import time
+        from unittest import mock
+        self.clock = getattr(self, 'clock', time.time())
+        if not hasattr(self, '_clock_patch'):
+            self._clock_patch = mock.patch('seller.verification._now', side_effect=lambda: self.clock)
+            self._clock_patch.start()
+            self.addCleanup(self._clock_patch.stop)
+        self.clock += offset
+
+    def test_a_code_runs_out_after_30_seconds_a_new_one_replaces_it_and_only_the_newest_works(self):
+        from django.core import mail
+        self.clock_at()
+        self.ready()
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        old = self.last_code()
+        self.clock_at(29)
+        self.assertTrue(self.get('/onboarding/verify/').status_code == 200)       # still live: no second email
+        self.assertEqual(len(mail.outbox), 1)
+        self.clock_at(2)                                                           # 31 seconds: the code is dead
+        response = self.post('/onboarding/verify/', {'code': old})                 # the old one is refused and a new one sent
+        self.assertTrue(any('run out' in m for m in self.texts(response)))
+        self.assertEqual(len(mail.outbox), 2)
+        new = self.last_code()
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_DRAFT)
+        if new != old:
+            self.post('/onboarding/verify/', {'code': old})                        # the replaced code never works again
+            self.profile.refresh_from_db()
+            self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_DRAFT)
+        self.post('/onboarding/verify/', {'code': new})
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_UNDER_REVIEW)
+
+    def test_opening_the_code_page_after_the_code_ran_out_sends_a_fresh_one(self):
+        from django.core import mail
+        self.clock_at()
+        self.ready()
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        self.clock_at(31)
+        self.get('/onboarding/verify/')
+        self.assertEqual(len(mail.outbox), 2)
+
+    def test_the_page_renews_the_code_through_json_only_when_the_old_one_has_run_out(self):
+        import json
+        self.clock_at()
+        self.ready()
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        early = self.client.post('/onboarding/verify/resend/', HTTP_HOST=host_header('seller'), HTTP_X_REQUESTED_WITH='fetch')
+        self.assertFalse(json.loads(early.content)['ok'])
+        self.clock_at(31)
+        late = self.client.post('/onboarding/verify/resend/', HTTP_HOST=host_header('seller'), HTTP_X_REQUESTED_WITH='fetch')
+        body = json.loads(late.content)
+        self.assertTrue(body['ok'])
+        self.assertEqual(body['left'], 30)
+
+    def test_no_more_than_12_codes_an_hour_even_with_a_new_session(self):
+        from django.core import mail
+        from audit.services import log_event
+        self.ready()
+        for _ in range(12):
+            log_event(actor=self.user, action='SELLER_SUBMIT_CODE_SENT', app_label='accounts', model='user',
+                      object_id=self.user.pk)
+        response = self.post('/onboarding/confirm/', {'accept': 'on'})
+        self.assertTrue(any('Too many codes' in m for m in self.texts(response)))
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_after_15_wrong_tries_in_an_hour_even_the_right_code_is_refused(self):
+        from audit.services import log_event
+        self.ready()
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        for _ in range(15):
+            log_event(actor=self.user, action='SELLER_CODE_WRONG', app_label='accounts', model='user',
+                      object_id=self.user.pk)
+        response = self.post('/onboarding/verify/', {'code': self.last_code()})
+        self.assertTrue(any('Too many wrong codes' in m for m in self.texts(response)))
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_DRAFT)
+
+    def test_a_code_that_is_not_six_digits_is_refused_without_costing_a_try(self):
+        self.ready()
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        response = self.post('/onboarding/verify/', {'code': '12ab56'})
+        self.assertTrue(any('Enter the 6 digits' in m for m in self.texts(response)))
+        self.assertEqual(self.client.session['onboarding_code']['tries'], 0)
+
+    def test_the_code_email_is_branded_html_with_a_plain_text_twin(self):
+        from django.conf import settings
+        from django.core import mail
+        self.ready()
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        message = mail.outbox[-1]
+        html = message.alternatives[0][0]
+        code = self.last_code()
+        self.assertEqual(message.alternatives[0][1], 'text/html')
+        for part in ('logo.png', 'Bharat for the globe', code, 'Valid for 30 seconds', 'support@graamfactory.com'):
+            self.assertIn(part, html)
+        self.assertIn('support@graamfactory.com', message.reply_to)
+        self.assertEqual(message.from_email, settings.DEFAULT_FROM_EMAIL)
+        self.assertNotIn('<', message.body)
 
     def test_a_code_cannot_be_asked_for_again_straight_away(self):
         from django.core import mail
         self.ready()
         self.post('/onboarding/confirm/', {'accept': 'on'})
         response = self.post('/onboarding/verify/resend/')
-        self.assertTrue(any('Please wait' in m for m in self.texts(response)))
+        self.assertTrue(any('just sent' in m for m in self.texts(response)))
         self.assertEqual(len(mail.outbox), 1)
 
     def test_the_right_code_opens_the_welcome_page_once_and_get_started_opens_the_dashboard(self):
