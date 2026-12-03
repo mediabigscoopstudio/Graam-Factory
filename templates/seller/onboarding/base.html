@@ -1,0 +1,30 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>{{ step_name }} · Seller onboarding · Graam Factory</title>
+<link rel="icon" type="image/webp" href="{% static 'logos/vector.webp' %}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'css/seller-onboarding.css' %}">
+</head>
+<body class="ob">
+<header class="ob-head">
+  <a class="ob-logo" href="{% url 'dashboard' %}"><img src="{% static 'images/seller-login/logo.png' %}" alt="Graam Factory. Bharat for the globe."></a>
+  <span class="ob-title">Seller Onboarding</span>
+  <span class="ob-pill">Step {{ step }} of {{ step_count }}: {{ step_name }}</span>
+  <ol class="ob-dots" aria-label="Progress">{% for s in steps %}<li class="{% if s.done %}done{% elif s.current %}current{% endif %}"{% if s.current %} aria-current="step"{% endif %}><span class="sr-only">{{ s.name }}</span></li>{% endfor %}</ol>
+</header>
+{% if messages %}<div class="ob-toasts" aria-live="polite">{% for message in messages %}<p class="ob-toast{% if message.level_tag == 'error' %} ob-toast--error{% endif %}">{{ message }}</p>{% endfor %}</div>{% endif %}
+<main class="ob-card" id="main">
+  {% block body %}{% endblock %}
+</main>
+{% block dialogs %}{% endblock %}
+<script>
+document.querySelectorAll('[data-open]').forEach(function (b) { b.addEventListener('click', function () { document.getElementById(b.dataset.open).showModal(); }); });
+document.querySelectorAll('[data-close]').forEach(function (b) { b.addEventListener('click', function () { b.closest('dialog').close(); }); });
+</script>
+</body>
+</html>

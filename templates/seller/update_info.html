@@ -1,0 +1,52 @@
+{% extends "seller/base.html" %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Seller" title="We need a little more from you" subtitle="Fix what is listed below, then send it back. The rest of your account stays closed until the team has looked again." %}
+{% if asked.message %}<section class="gf-card" style="margin-bottom:16px;"><div class="gf-card-head"><h2>Message from the Graam Factory team</h2></div><p>{{ asked.message }}</p></section>{% endif %}
+
+{% if gaps %}<section class="gf-card" style="margin-bottom:16px;"><div class="gf-card-head"><h2>Profile</h2><span class="gf-chip gf-chip--pink">Missing: {{ gaps|join:", " }}</span></div>
+  <a class="gf-btn gf-btn--lime" href="{% url 'onboarding_profile' %}">Update profile</a></section>
+{% else %}<section class="gf-card" style="margin-bottom:16px;"><div class="gf-card-head"><h2>Profile</h2></div>
+  <p class="gf-muted">If the team asked about your details, update them here.</p><a class="gf-btn gf-btn--ghost" href="{% url 'onboarding_profile' %}">Edit profile</a></section>{% endif %}
+
+{% if asked.categories %}<section class="gf-card" style="margin-bottom:16px;"><div class="gf-card-head"><h2>Categories sent back</h2></div>
+  <ul>{% for item in asked.categories %}<li><strong>{{ item.application.category.name }}</strong>{% if item.reason %}: {{ item.reason }}{% endif %}</li>{% endfor %}</ul></section>{% endif %}
+
+<section class="gf-card gf-card--flush" style="margin-bottom:16px;" aria-labelledby="d-h">
+  <div class="gf-card-head"><h2 id="d-h">Documents</h2><span class="gf-card-subtitle">PDF, JPEG or PNG. Uploading again replaces the file.</span></div>
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Your documents</caption>
+    <thead><tr><th scope="col">Document</th><th scope="col">For</th><th scope="col">Status</th><th scope="col">Note from the team</th><th scope="col"><span class="sr-only">Upload</span></th></tr></thead>
+    <tbody>{% for row in rows %}<tr>
+      <td>{{ row.document_type.label }}</td><td>{{ row.category.name|default:"Everything you sell" }}</td>
+      <td>{% if row.document %}{% include "ui/status_chip.html" with status=row.document.status label=row.document.get_status_display %}{% else %}<span class="gf-chip gf-chip--pink">Not uploaded</span>{% endif %}</td>
+      <td>{{ row.document.reject_reason|default:"—" }}</td>
+      <td><button type="button" class="gf-btn gf-btn--small gf-btn--ghost" data-gf-dialog="dlg-upload-{{ row.key }}">{% if row.document %}Replace{% else %}Upload{% endif %}</button></td></tr>
+    {% endfor %}</tbody></table></div>
+</section>
+
+<section class="gf-card" aria-labelledby="s-h">
+  <div class="gf-card-head"><h2 id="s-h">Send it back</h2></div>
+  {% if can_resend %}
+  <form method="post" action="{% url 'update_send' %}">{% csrf_token %}
+    <label><input type="checkbox" name="accept"> {{ declaration.accept.label }}</label>
+    <p><button class="gf-btn gf-btn--lime" type="submit">Send to the team</button></p>
+  </form>
+  {% else %}<p class="gf-muted">Finish the profile and upload every document marked missing or turned down. Then you can send it back.</p>{% endif %}
+</section>
+
+<section class="gf-card" style="margin-top:16px;"><div class="gf-card-head"><h2>History</h2></div>
+  <ol class="gf-timeline">{% for row in timeline %}<li><strong class="gf-mono">{{ row.action }}</strong><br><span class="gf-muted">{{ row.created_at|date:"d M Y, H:i" }}</span>{% if row.note %}<br>{{ row.note }}{% endif %}</li>{% empty %}<li class="gf-muted">Nothing yet.</li>{% endfor %}</ol></section>
+{% endblock %}
+
+{% block dialogs %}
+{% for row in rows %}
+<dialog id="dlg-upload-{{ row.key }}" class="gf-dialog" aria-labelledby="dlg-upload-{{ row.key }}-t">
+  <form method="post" action="{% url 'document_upload' %}" enctype="multipart/form-data" class="gf-dialog-body">{% csrf_token %}
+    <h2 id="dlg-upload-{{ row.key }}-t">{{ row.document_type.label }}</h2>
+    <input type="hidden" name="row" value="{{ row.key }}">
+    <label class="gf-field" for="file-{{ row.key }}"><span>File (PDF, JPEG or PNG)</span><input class="gf-input" id="file-{{ row.key }}" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" required></label>
+    {% if row.document_type.has_expiry %}<label class="gf-field" for="exp-{{ row.key }}"><span>Expires on (required)</span><input class="gf-input" id="exp-{{ row.key }}" type="date" name="expires_on" required></label>{% endif %}
+    <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" class="gf-btn gf-btn--lime">Upload</button></div>
+  </form>
+</dialog>
+{% endfor %}
+{% endblock %}

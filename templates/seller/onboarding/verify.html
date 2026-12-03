@@ -1,0 +1,14 @@
+{% extends "seller/onboarding/base.html" %}
+{% block body %}
+<div class="ob-card-top"><h1>5. Email code</h1></div>
+<p class="ob-lead">We sent a 6-digit code to <strong>{{ email }}</strong>. It works for 10 minutes. Enter it to send your application to the Graam Factory team.</p>
+<form method="post" action="{% url 'onboarding_verify' %}" novalidate>{% csrf_token %}
+  <div class="ob-field"><label for="{{ form.code.id_for_label }}">{{ form.code.label }}</label>{{ form.code }}
+    {% if form.code.errors %}<ul class="gf-errorlist">{% for error in form.code.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}</div>
+  <div class="ob-actions"><a class="ob-btn ob-btn--ghost" href="{% url 'onboarding_confirm' %}">&larr; Back</a><button class="ob-btn" type="submit">Send my application</button></div>
+</form>
+<form method="post" action="{% url 'onboarding_resend' %}" style="margin-top:14px;">{% csrf_token %}
+  <button class="ob-btn ob-btn--ghost ob-btn--small" type="submit">Send a new code</button>
+  {% if wait %}<span class="ob-help">You can ask again in {{ wait }} seconds.</span>{% endif %}
+</form>
+{% endblock %}

@@ -45,7 +45,7 @@ class SellerLoginTests(HostTestCase):
         response = self.post('login-seller@example.com', PASSWORD)
         self.assertEqual(response.status_code, 302)
         self.assertTrue(response.url.endswith('/onboarding/'))
-        self.assertEqual(self.client.get('/onboarding/', HTTP_HOST=host_header('seller')).status_code, 200)
+        self.assertEqual(self.client.get('/onboarding/profile/', HTTP_HOST=host_header('seller')).status_code, 200)
 
     def test_an_approved_seller_lands_on_the_dashboard(self):
         SellerProfile.objects.filter(pk=self.profile.pk).update(approval_status=SellerProfile.APPROVAL_APPROVED)

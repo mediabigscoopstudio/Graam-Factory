@@ -1,4 +1,5 @@
 from django.shortcuts import redirect, render
+from django.urls import reverse as django_reverse
 from django_hosts.resolvers import reverse
 
 from django.contrib.auth import authenticate, login
@@ -14,6 +15,10 @@ from master import throttle
 
 from .access import seller_required
 from .selectors import latest_reason
+from accounts.models import SellerProfile
+
+from . import services
+from .models import SellerCategory
 from .services import profile_gaps
 
 
@@ -65,15 +70,25 @@ def login_view(request):
 
 @seller_required
 def dashboard_view(request):
+    """Approved sellers see their numbers. Everyone else sees where they stand, and the rest of the menu is faded."""
     seller = request.seller
-    if not seller.onboarding_complete:
-        return redirect(reverse('onboarding', host='seller'))
+    status = seller.approval_status
+    if status == SellerProfile.APPROVAL_DRAFT:
+        return redirect(django_reverse('onboarding'))
+    if services.information_requests(seller)['open']:
+        return redirect(django_reverse('update_info'))
+    base = {'page_title': 'Dashboard', 'active_nav': 'dashboard', 'seller': seller,
+            'status_reason': latest_reason(seller, statuses=['NEEDS_INFO', 'REJECTED', 'SUSPENDED'],
+                                           key='approval_status')}
+    if status in (SellerProfile.APPROVAL_DOCS_SUBMITTED, SellerProfile.APPROVAL_UNDER_REVIEW):
+        return render(request, 'seller/waiting.html', base | {
+            'applications': SellerCategory.objects.filter(seller=seller).select_related('category')})
+    if status != SellerProfile.APPROVAL_APPROVED:
+        return render(request, 'seller/blocked.html', base | {'can_reopen': status == SellerProfile.APPROVAL_REJECTED})
     products = Product.objects.filter(seller=seller)
     counts = dict(products.values_list('status').annotate(n=Count('pk')))
-    return render(request, 'seller/dashboard.html', {
-        'page_title': 'Dashboard', 'active_nav': 'dashboard', 'seller': seller, 'counts': counts,
-        'gaps': profile_gaps(seller),
-        'status_reason': latest_reason(seller, statuses=['NEEDS_INFO', 'REJECTED', 'SUSPENDED'], key='approval_status'),
+    return render(request, 'seller/dashboard.html', base | {
+        'counts': counts, 'gaps': profile_gaps(seller),
         'waiting': counts.get(c.PRODUCT_SUBMITTED, 0), 'sent_back': counts.get(c.PRODUCT_NEEDS_CHANGES, 0),
         'ready': counts.get(c.PRODUCT_APPROVED, 0), 'live': counts.get(c.PRODUCT_LIVE, 0),
     })

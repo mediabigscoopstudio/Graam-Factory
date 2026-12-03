@@ -1,34 +1,69 @@
-"""The seller's onboarding screens: profile, categories, documents, submit, and where approval stands."""
+"""The seller's onboarding, one page per step: profile, categories, documents, confirmation, email code.
+
+After the code the application is with the team and the dashboard shows a waiting page. When the team asks for more,
+the dashboard shows the update page (see `update_info_view`). Rules live in seller/services.py; views read the form,
+call a service and show the result.
+"""
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
 from django.shortcuts import get_object_or_404, redirect, render
-from django.urls import reverse
 from django.views.decorators.http import require_POST
+from django.urls import reverse
 
 from accounts.models import SellerProfile
 from audit.models import AuditLog
 
-from . import selectors, services
+from . import selectors, services, verification
 from .access import seller_required
-from .forms import ApplyCategoryForm, DeclarationForm, DocumentUploadForm, ProfileForm
+from .forms import ApplyCategoryForm, CodeForm, DeclarationForm, DocumentUploadForm, ProfileForm
 from .models import SellerCategory
+
+STEP_URLS = {
+    services.STEP_PROFILE: 'onboarding_profile', services.STEP_CATEGORIES: 'onboarding_categories',
+    services.STEP_DOCUMENTS: 'onboarding_documents', services.STEP_CONFIRM: 'onboarding_confirm',
+    services.STEP_CODE: 'onboarding_verify',
+}
 
 
 def _text(error):
     return ' '.join(error.messages) if isinstance(error, ValidationError) else str(error)
 
 
-def _back():
-    return redirect(reverse('onboarding'))
+def _go(name, *args):
+    return redirect(reverse(name, args=args))
 
 
-def _run(request, operation, success):
-    try:
-        operation()
-        messages.success(request, success)
-    except (ValidationError, PermissionDenied) as error:
-        messages.error(request, _text(error))
-    return _back()
+def _step_page(request, step, template, context=None):
+    seller = request.seller
+    names = services.STEP_NAMES
+    base = {'step': step, 'step_name': names[step], 'step_count': len(names), 'seller': seller,
+            'steps': [{'n': n, 'name': name, 'done': n < step, 'current': n == step} for n, name in names.items()]}
+    return render(request, template, base | (context or {}))
+
+
+def _guard(request, step):
+    """None if the seller may open this step; otherwise the redirect that puts them where they belong.
+
+    Only a draft application is filled in step by step. A sent one waits on the dashboard, and one the team sent back
+    uses the update page. A step opens only when the steps before it are finished."""
+    status = request.seller.approval_status
+    if status == SellerProfile.APPROVAL_NEEDS_INFO:
+        return _go('update_info')
+    if status != SellerProfile.APPROVAL_DRAFT:
+        return _go('dashboard')
+    if step > services.current_step(request.seller):
+        return _go(STEP_URLS[services.current_step(request.seller)])
+    return None
+
+
+def _after_edit(request, step_name):
+    """Where to go after saving: back to the update page when the team asked for changes, else the next step."""
+    status = request.seller.approval_status
+    if status == SellerProfile.APPROVAL_NEEDS_INFO:
+        return _go('update_info')
+    if status != SellerProfile.APPROVAL_DRAFT:
+        return _go('dashboard')
+    return _go(step_name)
 
 
 def _profile_initial(seller):
@@ -39,54 +74,48 @@ def _profile_initial(seller):
     return initial
 
 
-def onboarding_context(seller, *, profile_form=None):
-    applications = []
-    for application in SellerCategory.objects.filter(seller=seller).select_related('category__parent').order_by('pk'):
-        applications.append({
-            'application': application,
-            'reason': selectors.latest_reason(application, statuses=['NEEDS_INFO', 'REJECTED', 'SUSPENDED'], key='status'),
-            'missing': services.category_documents_missing(application),
-            'can_send': application.status in (SellerCategory.PENDING_DOCS, SellerCategory.NEEDS_INFO),
-        })
-    rows = services.document_checklist(seller)
-    gaps = services.profile_gaps(seller)
-    status = seller.approval_status
-    return {
-        'page_title': 'Get approved', 'active_nav': 'onboarding', 'seller': seller,
-        'profile_form': profile_form or ProfileForm(initial=_profile_initial(seller)), 'gaps': gaps,
-        'applications': applications, 'apply_form': ApplyCategoryForm(available=selectors.open_categories(seller)),
-        'rows': rows, 'upload_forms': {r['key']: DocumentUploadForm(initial={'row': r['key']}) for r in rows},
-        'status_reason': selectors.latest_reason(seller, statuses=['NEEDS_INFO', 'REJECTED', 'SUSPENDED'],
-                                                 key='approval_status'),
-        'can_submit': status in (SellerProfile.APPROVAL_DRAFT, SellerProfile.APPROVAL_NEEDS_INFO),
-        'can_reopen': status == SellerProfile.APPROVAL_REJECTED,
-        'declaration': DeclarationForm(),
-        'all_uploaded': bool(rows) and all(r['document'] is not None for r in rows),
-        'timeline': AuditLog.objects.filter(target_app_label='accounts', target_model='sellerprofile',
-                                            target_id=str(seller.pk)).select_related('actor')
-        .order_by('-created_at', '-pk')[:12],
-    }
-
-
 @seller_required
 def onboarding_view(request):
-    return render(request, 'seller/onboarding.html', onboarding_context(request.seller))
+    """The front door: sends the seller to the step they are on."""
+    status = request.seller.approval_status
+    if status == SellerProfile.APPROVAL_DRAFT:
+        return _go(STEP_URLS[services.current_step(request.seller)])
+    return _go('update_info' if status == SellerProfile.APPROVAL_NEEDS_INFO else 'dashboard')
 
 
-@require_POST
+# --- 1. profile ----------------------------------------------------------------------------------------------
+
 @seller_required
-def profile_save_view(request):
-    form = ProfileForm(request.POST)
-    if not form.is_valid():
-        return render(request, 'seller/onboarding.html', onboarding_context(request.seller, profile_form=form))
-    values, address = form.values()
-    try:
-        services.update_profile(request.seller, actor=request.user, values=values, address=address, request=request)
-    except (ValidationError, PermissionDenied) as error:
-        messages.error(request, _text(error))
-        return render(request, 'seller/onboarding.html', onboarding_context(request.seller, profile_form=form))
-    messages.success(request, 'Profile saved.')
-    return _back()
+def profile_view(request):
+    seller = request.seller
+    editable = seller.approval_status in (SellerProfile.APPROVAL_DRAFT, SellerProfile.APPROVAL_NEEDS_INFO,
+                                          SellerProfile.APPROVAL_APPROVED)
+    if not editable:
+        return _go('dashboard')
+    form = ProfileForm(request.POST) if request.method == 'POST' else ProfileForm(initial=_profile_initial(seller))
+    if request.method == 'POST' and form.is_valid():
+        values, address = form.values()
+        try:
+            services.update_profile(seller, actor=request.user, values=values, address=address, request=request)
+        except (ValidationError, PermissionDenied) as error:
+            messages.error(request, _text(error))
+        else:
+            messages.success(request, 'Profile saved.')
+            return _after_edit(request, 'onboarding_categories')
+    return _step_page(request, services.STEP_PROFILE, 'seller/onboarding/profile.html',
+                      {'form': form, 'gaps': services.profile_gaps(seller)})
+
+
+# --- 2. categories -------------------------------------------------------------------------------------------
+
+@seller_required
+def categories_view(request):
+    if (blocked := _guard(request, services.STEP_CATEGORIES)):
+        return blocked
+    applications = SellerCategory.objects.filter(seller=request.seller).select_related('category__parent').order_by('pk')
+    return _step_page(request, services.STEP_CATEGORIES, 'seller/onboarding/categories.html', {
+        'applications': applications,
+        'apply_form': ApplyCategoryForm(available=selectors.open_categories(request.seller))})
 
 
 @require_POST
@@ -95,18 +124,26 @@ def category_apply_view(request):
     form = ApplyCategoryForm(request.POST, available=selectors.open_categories(request.seller))
     if not form.is_valid():
         messages.error(request, 'Choose a category from the list.')
-        return _back()
-    return _run(request, lambda: services.apply_for_category(
-        request.seller, form.cleaned_data['category'], actor=request.user, request=request),
-        'Application started. Upload the documents it needs, then send it for review.')
+    else:
+        try:
+            services.apply_for_category(request.seller, form.cleaned_data['category'], actor=request.user,
+                                        request=request)
+            messages.success(request, 'Category added.')
+        except (ValidationError, PermissionDenied) as error:
+            messages.error(request, _text(error))
+    return _after_edit(request, 'onboarding_categories')
 
 
-@require_POST
+# --- 3. documents --------------------------------------------------------------------------------------------
+
 @seller_required
-def category_submit_view(request, pk):
-    application = get_object_or_404(SellerCategory, pk=pk, seller=request.seller)
-    return _run(request, lambda: services.submit_category_for_review(application, actor=request.user, request=request),
-                'Sent for review.')
+def documents_view(request):
+    if (blocked := _guard(request, services.STEP_DOCUMENTS)):
+        return blocked
+    rows = services.document_checklist(request.seller)
+    return _step_page(request, services.STEP_DOCUMENTS, 'seller/onboarding/documents.html', {
+        'rows': rows, 'all_uploaded': bool(rows) and all(r['document'] is not None for r in rows),
+        'next_step': services.current_step(request.seller) > services.STEP_DOCUMENTS})
 
 
 @require_POST
@@ -116,27 +153,131 @@ def document_upload_view(request):
     rows = {r['key']: r for r in services.document_checklist(request.seller)}
     if not form.is_valid() or form.cleaned_data['row'] not in rows:
         messages.error(request, 'Choose a document and a file.')
-        return _back()
-    row = rows[form.cleaned_data['row']]
-    data = form.cleaned_data
-    return _run(request, lambda: services.upload_document(
-        request.seller, row['document_type'], data['file'], actor=request.user,
-        seller_category=row['seller_category'], issued_on=data['issued_on'], expires_on=data['expires_on'],
-        request=request), f'{row["document_type"].label} uploaded.')
+    else:
+        row, data = rows[form.cleaned_data['row']], form.cleaned_data
+        try:
+            services.upload_document(
+                request.seller, row['document_type'], data['file'], actor=request.user,
+                seller_category=row['seller_category'], issued_on=data['issued_on'], expires_on=data['expires_on'],
+                request=request)
+            messages.success(request, f'{row["document_type"].label} uploaded.')
+        except (ValidationError, PermissionDenied) as error:
+            messages.error(request, _text(error))
+    return _after_edit(request, 'onboarding_documents')
+
+
+# --- 4. confirmation and 5. email code -----------------------------------------------------------------------
+
+@seller_required
+def confirm_view(request):
+    if (blocked := _guard(request, services.STEP_CONFIRM)):
+        return blocked
+    seller = request.seller
+    form = DeclarationForm(request.POST or None)
+    if request.method == 'POST':
+        if form.is_valid() and form.cleaned_data['accept']:
+            try:
+                verification.send_code(request, request.user)
+            except ValidationError as error:
+                if not verification.seconds_until_resend(request):
+                    messages.error(request, _text(error))
+                # inside the resend wait the earlier code still works, so carry on to the code page
+            verification.record_declaration(request)
+            return _go('onboarding_verify')
+        messages.error(request, 'Please read the declaration and tick the box to continue.')
+    return _step_page(request, services.STEP_CONFIRM, 'seller/onboarding/confirm.html', {
+        'declaration': form, 'rows': services.document_checklist(seller),
+        'applications': SellerCategory.objects.filter(seller=seller).select_related('category'),
+        'ship_from': seller.ship_from_addresses.filter(is_default=True).first(), 'email': request.user.email})
+
+
+@seller_required
+def verify_view(request):
+    if (blocked := _guard(request, services.STEP_CODE - 1)):
+        return blocked
+    if not verification.declaration_recorded(request):
+        return _go('onboarding_confirm')
+    form = CodeForm(request.POST or None)
+    if request.method == 'POST' and form.is_valid():
+        try:
+            verification.check_code(request, request.user, form.cleaned_data['code'])
+            services.submit_application(request.seller, actor=request.user, request=request)
+        except (ValidationError, PermissionDenied) as error:
+            messages.error(request, _text(error))
+        else:
+            messages.success(request, 'Thank you. Your application is with the Graam Factory team.')
+            return _go('dashboard')
+    return _step_page(request, services.STEP_CODE, 'seller/onboarding/verify.html', {
+        'form': form, 'email': request.user.email, 'wait': verification.seconds_until_resend(request)})
 
 
 @require_POST
 @seller_required
-def documents_submit_view(request):
+def resend_code_view(request):
+    if (blocked := _guard(request, services.STEP_CODE - 1)):
+        return blocked
+    try:
+        verification.send_code(request, request.user)
+        messages.success(request, 'We sent you a new code.')
+    except ValidationError as error:
+        messages.error(request, _text(error))
+    return _go('onboarding_verify')
+
+
+# --- after the team asks for more ----------------------------------------------------------------------------
+
+@seller_required
+def update_info_view(request):
+    """The dashboard page shown while the team is waiting on the seller: what they asked, and where to fix it."""
+    seller = request.seller
+    requests = services.information_requests(seller)
+    if not requests['open']:
+        return _go('dashboard')
+    rows = services.document_checklist(seller)
+    gaps = services.profile_gaps(seller)
+    return render(request, 'seller/update_info.html', {
+        'page_title': 'Update your information', 'active_nav': 'dashboard', 'seller': seller, 'asked': requests,
+        'rows': rows, 'gaps': gaps, 'declaration': DeclarationForm(),
+        'can_resend': not gaps and not requests['documents'] and all(r['document'] is not None for r in rows),
+        'timeline': AuditLog.objects.filter(target_app_label='accounts', target_model='sellerprofile',
+                                            target_id=str(seller.pk)).select_related('actor')
+        .order_by('-created_at', '-pk')[:8]})
+
+
+@require_POST
+@seller_required
+def resubmit_view(request):
     form = DeclarationForm(request.POST)
-    accepted = form.is_valid() and form.cleaned_data['accept']
-    return _run(request, lambda: services.submit_documents(
-        request.seller, actor=request.user, declaration_accepted=accepted, require_profile=True, request=request),
-        'Submitted. The Graam Factory team will review your documents.')
+    if not (form.is_valid() and form.cleaned_data['accept']):
+        messages.error(request, 'Please tick the declaration to send your answers.')
+        return _go('update_info')
+    try:
+        services.resubmit_information(request.seller, actor=request.user, request=request)
+    except (ValidationError, PermissionDenied) as error:
+        messages.error(request, _text(error))
+        return _go('update_info')
+    messages.success(request, 'Sent. The team will look at it again.')
+    return _go('dashboard')
 
 
 @require_POST
 @seller_required
 def reopen_view(request):
-    return _run(request, lambda: services.reopen_application(request.seller, actor=request.user, request=request),
-                'Your application is open again. Update it and submit.')
+    try:
+        services.reopen_application(request.seller, actor=request.user, request=request)
+        messages.success(request, 'Your application is open again. Update it and submit.')
+    except (ValidationError, PermissionDenied) as error:
+        messages.error(request, _text(error))
+    return _go('onboarding')
+
+
+@require_POST
+@seller_required
+def category_submit_view(request, pk):
+    application = get_object_or_404(SellerCategory, pk=pk, seller=request.seller)
+    try:
+        services.submit_category_for_review(application, actor=request.user, request=request)
+        messages.success(request, 'Sent for review.')
+    except (ValidationError, PermissionDenied) as error:
+        messages.error(request, _text(error))
+    return _go('update_info')

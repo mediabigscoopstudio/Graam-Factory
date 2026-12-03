@@ -1,0 +1,19 @@
+{% extends "seller/onboarding/base.html" %}
+{% block body %}
+<div class="ob-card-top"><h1>3. Documents</h1>
+  {% if all_uploaded %}<span class="ob-flag ob-flag--ok">All uploaded</span>{% else %}<span class="ob-flag">Some documents are missing</span>{% endif %}</div>
+<p class="ob-lead">Upload a clear PDF, JPEG or PNG for each document. Uploading again replaces the earlier file.</p>
+<ul class="ob-list">
+  {% for row in rows %}<li class="ob-row">
+    <span><strong>{{ row.document_type.label }}</strong><small>For: {{ row.category.name|default:"everything you sell" }}</small>
+      {% if row.document.reject_reason %}<small><strong>Team note:</strong> {{ row.document.reject_reason }}</small>{% endif %}</span>
+    <span>{% if row.document %}<span class="ob-chip">{{ row.document.get_status_display }}</span>{% else %}<span class="ob-chip ob-chip--pink">Not uploaded</span>{% endif %}
+      <button type="button" class="ob-btn ob-btn--ghost ob-btn--small" data-open="dlg-{{ row.key }}">{% if row.document %}Replace{% else %}Upload{% endif %}</button></span>
+  </li>{% empty %}<li class="ob-row">Nothing to upload yet.</li>{% endfor %}
+</ul>
+<div class="ob-actions">
+  <a class="ob-btn ob-btn--ghost" href="{% url 'onboarding_categories' %}">&larr; Back</a>
+  {% if next_step %}<a class="ob-btn" href="{% url 'onboarding_confirm' %}">Continue &rarr;</a>{% else %}<button class="ob-btn" disabled>Continue &rarr;</button>{% endif %}
+</div>
+{% endblock %}
+{% block dialogs %}{% include "seller/onboarding/upload_dialogs.html" %}{% endblock %}

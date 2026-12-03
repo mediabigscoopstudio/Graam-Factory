@@ -216,7 +216,7 @@ class ForgotPasswordTests(AuthBase):
         old_device = Client()
         self.assertEqual(old_device.post('/login/', {'email': 'forgetful@example.com', 'password': PASSWORD},
                                          HTTP_HOST=host_header('seller')).status_code, 302)
-        self.assertEqual(self.get('/onboarding/', old_device).status_code, 200)
+        self.assertEqual(self.get('/onboarding/profile/', old_device).status_code, 200)
 
         self.ask('forgetful@example.com')
         mail.outbox.clear() if False else None
@@ -226,7 +226,7 @@ class ForgotPasswordTests(AuthBase):
         user = User.objects.get(email='forgetful@example.com')
         self.assertTrue(user.check_password(GOOD))
         # other sessions are signed out
-        self.assertIn(self.get('/onboarding/', old_device).status_code, (302, 403))
+        self.assertIn(self.get('/onboarding/profile/', old_device).status_code, (302, 403))
         # the confirmation: an email and a notice under the bell
         self.assertEqual(len(mail.outbox), 2)
         self.assertIn('password was changed', mail.outbox[1].subject)
@@ -290,17 +290,17 @@ class ForgotPasswordTests(AuthBase):
 class BellTests(AuthBase):
     def setUp(self):
         super().setUp()
-        self.profile = make_seller('bell@example.com')
+        self.profile = make_seller('bell@example.com', status=SellerProfile.APPROVAL_APPROVED)
         User.objects.filter(pk=self.profile.user_id).update(email_verified=True)
         self.client.force_login(self.profile.user)
 
     def test_the_bell_shows_a_count_and_opening_the_page_clears_it(self):
         Notification.objects.create(user=self.profile.user, title='Hello', body='A note.')
-        self.assertContains(self.get('/onboarding/'), '1 new')
+        self.assertContains(self.get('/dashboard/'), '1 new')
         page = self.get('/notifications/')
         self.assertContains(page, 'Hello')
         self.assertContains(page, 'New')
-        self.assertNotContains(self.get('/onboarding/'), '1 new')
+        self.assertNotContains(self.get('/dashboard/'), '1 new')
 
     def test_a_seller_sees_only_their_own_notifications(self):
         other = make_seller('bell-other@example.com')

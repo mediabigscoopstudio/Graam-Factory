@@ -32,6 +32,13 @@ SELLER_CATEGORY_TRANSITIONS = {
 }
 
 
+CATEGORY_NOTICES = {
+    SellerCategory.NEEDS_INFO: 'We need more information for your category',
+    SellerCategory.APPROVED: 'Your category is approved',
+    SellerCategory.REJECTED: 'Your category was not approved',
+}
+
+
 def _require_staff(actor):
     if actor is None or actor.staff_role not in STAFF_ROLES:
         raise PermissionDenied('Only admins can do this.')
@@ -217,6 +224,9 @@ def review_document(document, *, actor, decision, reason='', request=None):
             note=reason,
             request=request,
         )
+        if decision == SellerDocument.REJECTED:
+            from accounts.notices import notify
+            notify(document.seller.user, f'Please upload your {document.document_type.label} again', reason)
         return document
 
 
@@ -257,6 +267,9 @@ def set_seller_category_status(seller_category, to_status, *, actor, note='', re
             note=note,
             request=request,
         )
+        if to_status in CATEGORY_NOTICES:
+            from accounts.notices import notify
+            notify(seller_category.seller.user, f'{CATEGORY_NOTICES[to_status]}: {seller_category.category.name}', note)
         return seller_category
 
 
@@ -481,3 +494,64 @@ def set_variant_stock(variant, *, actor, quantity, request=None):
             log_action(actor=actor, action='STOCK_SET', target=variant, before={'on_hand': before},
                        after={'on_hand': quantity}, request=request)
     return stock
+
+
+# --- the onboarding steps, in order ------------------------------------------------------------------------
+
+STEP_PROFILE, STEP_CATEGORIES, STEP_DOCUMENTS, STEP_CONFIRM, STEP_CODE = 1, 2, 3, 4, 5
+STEP_NAMES = {STEP_PROFILE: 'Profile details', STEP_CATEGORIES: 'Categories', STEP_DOCUMENTS: 'Documents',
+              STEP_CONFIRM: 'Confirmation', STEP_CODE: 'Email code'}
+
+
+def current_step(seller):
+    """The first step that is not finished. Later steps stay closed until the ones before them are done."""
+    if profile_gaps(seller):
+        return STEP_PROFILE
+    if not SellerCategory.objects.filter(seller=seller).exists():
+        return STEP_CATEGORIES
+    rows = document_checklist(seller)
+    if any(r['document'] is None or r['document'].status in (SellerDocument.REJECTED, SellerDocument.EXPIRED)
+           for r in rows):
+        return STEP_DOCUMENTS
+    return STEP_CONFIRM
+
+
+def submit_application(seller, *, actor, request=None):
+    """The seller has confirmed with the emailed code: send the application, and every category, to the team."""
+    with transaction.atomic():
+        seller = submit_documents(seller, actor=actor, declaration_accepted=True, require_profile=True, request=request)
+        for application in SellerCategory.objects.filter(seller=seller, status=SellerCategory.PENDING_DOCS):
+            if not category_documents_missing(application):
+                submit_category_for_review(application, actor=actor, request=request)
+    return seller
+
+
+def information_requests(seller):
+    """What the team has asked this seller to fix: the seller-level note, categories sent back, documents turned down."""
+    from . import selectors
+    reasons = ['NEEDS_INFO', 'REJECTED']
+    categories = []
+    for application in SellerCategory.objects.filter(seller=seller, status=SellerCategory.NEEDS_INFO) \
+            .select_related('category'):
+        categories.append({'application': application, 'reason': selectors.latest_reason(
+            application, statuses=['NEEDS_INFO'], key='status')})
+    documents = [r for r in document_checklist(seller)
+                 if r['document'] is not None and r['document'].status == SellerDocument.REJECTED]
+    return {
+        'message': selectors.latest_reason(seller, statuses=['NEEDS_INFO'], key='approval_status')
+        if seller.approval_status == SellerProfile.APPROVAL_NEEDS_INFO else '',
+        'categories': categories, 'documents': documents,
+        'open': seller.approval_status == SellerProfile.APPROVAL_NEEDS_INFO or bool(categories),
+    }
+
+
+def resubmit_information(seller, *, actor, request=None):
+    """The seller has fixed what was asked. Send the application back, and each category that was sent back."""
+    _require_seller(seller, actor)
+    with transaction.atomic():
+        if seller.approval_status == SellerProfile.APPROVAL_NEEDS_INFO:
+            seller = submit_documents(seller, actor=actor, declaration_accepted=True, require_profile=True,
+                                      request=request)
+        for application in SellerCategory.objects.filter(seller=seller, status=SellerCategory.NEEDS_INFO):
+            submit_category_for_review(application, actor=actor, request=request)
+    return seller

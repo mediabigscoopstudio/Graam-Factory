@@ -12,7 +12,7 @@ from catalogue.models import Product, ProductImage, ProductVariant
 from accounts.models import SellerProfile
 
 from . import selectors, services
-from .access import seller_required
+from .access import approved_seller_required as seller_required
 from .forms import ImageForm, ProductForm, VariantForm
 from .models import Stock
 

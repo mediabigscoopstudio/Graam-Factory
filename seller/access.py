@@ -18,3 +18,19 @@ def seller_required(view):
         return view(request, *args, **kwargs)
 
     return wrapped
+
+
+def approved_seller_required(view):
+    """Signed-in sellers whose account is approved. Everyone else is sent to the dashboard, which shows where they stand."""
+    from django.shortcuts import redirect
+    from django.urls import reverse
+    from accounts.models import SellerProfile
+
+    @seller_required
+    @wraps(view)
+    def wrapped(request, *args, **kwargs):
+        if request.seller.approval_status != SellerProfile.APPROVAL_APPROVED:
+            return redirect(reverse('dashboard'))
+        return view(request, *args, **kwargs)
+
+    return wrapped

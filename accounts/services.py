@@ -52,7 +52,26 @@ def transition_seller(profile, to_status, *, actor, note='', request=None):
             note=note,
             request=request,
         )
+        _tell_seller(profile, to_status, note)
         return profile
+
+
+SELLER_NOTICES = {
+    states.NEEDS_INFO: 'We need a little more information from you',
+    states.APPROVED: 'Your seller account is approved',
+    states.REJECTED: 'Your seller application was not approved',
+    states.SUSPENDED: 'Your seller account is suspended',
+    states.UNDER_REVIEW: 'We received your application',
+}
+
+
+def _tell_seller(profile, to_status, note):
+    """Bell notice and email when the team moves the seller (or the seller sends the application in)."""
+    title = SELLER_NOTICES.get(to_status)
+    if title:
+        from .notices import notify
+        notify(profile.user, title, note if to_status != states.UNDER_REVIEW else
+               'The Graam Factory team will review it and email you when there is a decision.')
 
 
 def record_consent(user, purpose, *, granted, policy_version, source, actor=None, request=None):

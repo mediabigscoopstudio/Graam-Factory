@@ -9,6 +9,7 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo+Black&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet">
 <link rel="stylesheet" href="{% static 'css/gf-ui.css' %}">
+<link rel="stylesheet" href="{% static 'css/seller-onboarding.css' %}">
 </head>
 <body>
 <a class="sr-only" href="#main">Skip to content</a>
@@ -18,8 +19,11 @@
     <nav>
       <ul class="gf-nav">
         <li><a class="gf-nav-link" href="{% url 'dashboard' %}"{% if active_nav == 'dashboard' %} aria-current="page"{% endif %}>Dashboard</a></li>
-        <li><a class="gf-nav-link" href="{% url 'onboarding' %}"{% if active_nav == 'onboarding' %} aria-current="page"{% endif %}>Get approved</a></li>
+        {% if seller_locked %}
+        <li><span class="gf-nav-locked" aria-disabled="true" title="Opens when your account is approved">Products</span></li>
+        {% else %}
         <li><a class="gf-nav-link" href="{% url 'products_list' %}"{% if active_nav == 'products' %} aria-current="page"{% endif %}>Products</a></li>
+        {% endif %}
       </ul>
     </nav>
   </aside>

@@ -1,0 +1,11 @@
+{% for row in rows %}
+<dialog id="dlg-{{ row.key }}" aria-labelledby="dlg-{{ row.key }}-t">
+  <form method="post" action="{% url 'document_upload' %}" enctype="multipart/form-data" class="ob-dialog-body">{% csrf_token %}
+    <h2 id="dlg-{{ row.key }}-t">{{ row.document_type.label }}</h2>
+    <input type="hidden" name="row" value="{{ row.key }}">
+    <div class="ob-field"><label for="file-{{ row.key }}">File (PDF, JPEG or PNG)</label><input id="file-{{ row.key }}" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" required></div>
+    {% if row.document_type.has_expiry %}<div class="ob-field"><label for="exp-{{ row.key }}">Expires on (required)</label><input id="exp-{{ row.key }}" type="date" name="expires_on" required></div>{% endif %}
+    <div class="ob-actions" style="margin:0;"><button type="button" class="ob-btn ob-btn--ghost ob-btn--small" data-close>Cancel</button><button type="submit" class="ob-btn ob-btn--small">Upload</button></div>
+  </form>
+</dialog>
+{% endfor %}

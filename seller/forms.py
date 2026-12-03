@@ -78,6 +78,12 @@ class DeclarationForm(forms.Form):
     accept = forms.BooleanField(required=False, label='I declare that the documents and details I gave are true.')
 
 
+class CodeForm(GFForm):
+    code = forms.CharField(min_length=6, max_length=6, label='6-digit code',
+                           widget=forms.TextInput(attrs={'inputmode': 'numeric', 'autocomplete': 'one-time-code',
+                                                         'pattern': '[0-9]{6}'}))
+
+
 CLAIM_CHOICES = [(code, code.replace('_', ' ').title()) for code in CLAIMS]
 
 

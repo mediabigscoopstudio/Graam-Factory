@@ -1,0 +1,11 @@
+{% extends "seller/base.html" %}
+{% block content %}
+<section class="gf-card" aria-labelledby="b-h">
+  <div class="gf-card-head"><h2 id="b-h">{% if can_reopen %}Your application was not approved{% else %}Your account is suspended{% endif %}</h2>
+    {% include "ui/status_chip.html" with status=seller.approval_status label=seller.get_approval_status_display %}</div>
+  {% if status_reason %}<p><strong>From the Graam Factory team:</strong> {{ status_reason }}</p>{% endif %}
+  {% if can_reopen %}<p>You can fix what was raised and apply again. Your documents stay on file.</p>
+    <form method="post" action="{% url 'reopen' %}">{% csrf_token %}<button class="gf-btn gf-btn--lime" type="submit">Start again</button></form>
+  {% else %}<p>Please contact support at support@graamfactory.com.</p>{% endif %}
+</section>
+{% endblock %}

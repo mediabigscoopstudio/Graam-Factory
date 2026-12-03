@@ -1,0 +1,27 @@
+{% extends "seller/base.html" %}
+{% load gf_ui %}
+{% block content %}
+<div class="gf-locked-stage">
+  <div class="gf-locked-ghost" aria-hidden="true">
+    {% include "ui/page_header.html" with eyebrow="Seller" title=seller.business_name|default:"Welcome" subtitle="Your numbers will show here." %}
+    <div class="gf-grid gf-grid--stats">
+      {% include "ui/stat_card.html" with label="Waiting for review" value=0 %}
+      {% include "ui/stat_card.html" with label="Sent back to you" value=0 tone="pink" %}
+      {% include "ui/stat_card.html" with label="Approved, ready to publish" value=0 tone="lime" %}
+      {% include "ui/stat_card.html" with label="Live" value=0 tone="green" %}
+    </div>
+  </div>
+  <section class="gf-card gf-locked-notice" aria-labelledby="w-h">
+    <div class="gf-card-head"><h2 id="w-h">Your application is with the team</h2>{% include "ui/status_chip.html" with status=seller.approval_status label=seller.get_approval_status_display %}</div>
+    <p>Thank you, {{ request.user.first_name|default:"seller" }}. We are checking your profile and documents. We will email you at <strong>{{ request.user.email }}</strong> as soon as there is a decision, or if we need anything more.</p>
+    <ul class="gf-steps">
+      <li><span class="tick">&#10003;</span> Profile, categories and documents sent</li>
+      <li><span class="tick">&#10003;</span> Email confirmed with your code</li>
+      <li><span class="tick wait"></span> Review by the Graam Factory team</li>
+      <li><span class="tick wait"></span> Your dashboard opens: products, stock and orders</li>
+    </ul>
+    {% if applications %}<p class="gf-muted" style="margin-top:14px;">Categories: {% for a in applications %}{{ a.category.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</p>{% endif %}
+    <p class="gf-muted">There is nothing for you to do right now. The rest of the menu opens once you are approved.</p>
+  </section>
+</div>
+{% endblock %}

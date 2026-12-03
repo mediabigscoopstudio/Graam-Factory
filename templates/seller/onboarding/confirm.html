@@ -1,0 +1,20 @@
+{% extends "seller/onboarding/base.html" %}
+{% block body %}
+<div class="ob-card-top"><h1>4. Confirmation</h1></div>
+<p class="ob-lead">Check everything once more. After you confirm, we email a 6-digit code to <strong>{{ email }}</strong> to send it to the team.</p>
+<dl class="ob-sum">
+  <div><dt>Business</dt><dd>{{ seller.business_name }} ({{ seller.get_entity_type_display }})</dd></div>
+  <div><dt>Phone</dt><dd>{{ seller.phone }}</dd></div>
+  <div><dt>Pick-up address</dt><dd>{% if ship_from %}{{ ship_from.line1 }}{% if ship_from.line2 %}, {{ ship_from.line2 }}{% endif %}, {{ ship_from.city }}, {{ seller.state }} {{ seller.pincode }}{% endif %}</dd></div>
+  <div><dt>Categories</dt><dd>{% for a in applications %}{{ a.category.name }}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div>
+  <div style="grid-column:1/-1"><dt>Documents</dt><dd>{% for row in rows %}{{ row.document_type.label }}{% if row.category %} ({{ row.category.name }}){% endif %}{% if not forloop.last %}, {% endif %}{% endfor %}</dd></div>
+</dl>
+<form method="post" action="{% url 'onboarding_confirm' %}">{% csrf_token %}
+  <label class="ob-check"><input type="checkbox" name="accept"> <span>{{ declaration.accept.label }}</span></label>
+  <div class="ob-actions">
+    <a class="ob-btn ob-btn--ghost" href="{% url 'onboarding_documents' %}">&larr; Back</a>
+    <button class="ob-btn" type="submit">Email me the code &rarr;</button>
+  </div>
+</form>
+<p class="ob-help" style="margin-top:14px;">To change something, go back to <a href="{% url 'onboarding_profile' %}">your profile</a>, <a href="{% url 'onboarding_categories' %}">categories</a> or <a href="{% url 'onboarding_documents' %}">documents</a>.</p>
+{% endblock %}

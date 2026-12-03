@@ -1,0 +1,19 @@
+{% extends "seller/onboarding/base.html" %}
+{% block body %}
+<div class="ob-card-top">
+  <h1>1. Your profile</h1>
+  {% if gaps %}<span class="ob-flag">Missing: {{ gaps|join:", " }}</span>{% else %}<span class="ob-flag ob-flag--ok">Complete</span>{% endif %}
+</div>
+<form method="post" action="{% url 'onboarding_profile' %}" novalidate>{% csrf_token %}
+  {% if form.non_field_errors %}<ul class="gf-errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  <div class="ob-grid">
+    {% for field in form %}<div class="ob-field">
+      <label for="{{ field.id_for_label }}">{{ field.label }}</label>{{ field }}
+      {% if field.help_text %}<span class="ob-help">{{ field.help_text }}</span>{% endif %}
+      {% if field.errors %}<ul class="gf-errorlist">{% for error in field.errors %}<li>{{ error }}</li>{% endfor %}</ul>{% endif %}
+    </div>{% endfor %}
+  </div>
+  <div class="ob-actions"><button class="ob-btn" type="submit">Save and continue &rarr;</button>
+    <span class="ob-note">Your details help our team review your seller profile.</span></div>
+</form>
+{% endblock %}

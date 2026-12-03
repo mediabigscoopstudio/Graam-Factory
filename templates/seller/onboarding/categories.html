@@ -1,0 +1,18 @@
+{% extends "seller/onboarding/base.html" %}
+{% block body %}
+<div class="ob-card-top"><h1>2. Categories you sell in</h1></div>
+<p class="ob-lead">Choose each kind of product you want to sell. Every category may ask for its own documents in the next step.</p>
+<ul class="ob-list">
+  {% for application in applications %}<li class="ob-row"><span><strong>{{ application.category.name }}</strong>{% if application.category.parent %}<small>{{ application.category.parent.name }}</small>{% endif %}</span>
+    <span class="ob-chip">Added</span></li>
+  {% empty %}<li class="ob-row"><span>No category yet. Choose one below.</span></li>{% endfor %}
+</ul>
+<form method="post" action="{% url 'category_apply' %}" style="margin-top:18px;max-width:560px;">{% csrf_token %}
+  <div class="ob-field"><label for="{{ apply_form.category.id_for_label }}">{{ apply_form.category.label }}</label>{{ apply_form.category }}</div>
+  <div class="ob-actions"><button class="ob-btn ob-btn--ghost" type="submit">Add category</button></div>
+</form>
+<div class="ob-actions">
+  <a class="ob-btn ob-btn--ghost" href="{% url 'onboarding_profile' %}">&larr; Back</a>
+  {% if applications %}<a class="ob-btn" href="{% url 'onboarding_documents' %}">Continue &rarr;</a>{% else %}<button class="ob-btn" disabled>Continue &rarr;</button>{% endif %}
+</div>
+{% endblock %}

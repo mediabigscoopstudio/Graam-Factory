@@ -1,13 +1,14 @@
 """The seller screens: onboarding, products, images, stock, access, and one flow from sign-up to a live product."""
 import datetime
 import io
+import re
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
 from django.utils import timezone
 from PIL import Image
 
-from accounts.models import CustomerProfile, SellerProfile, StaffProfile, User
+from accounts.models import CustomerProfile, Notification, SellerProfile, StaffProfile, User
 from accounts.services import transition_seller
 from accounts.tests.base import HostTestCase, host_header
 from accounts.tests.helpers import make_seller, make_user, sign_in_master
@@ -106,7 +107,7 @@ class SellerScreenBase(PrivateMediaMixin, HostTestCase):
 
 class ProfileTests(SellerScreenBase):
     def test_the_page_lists_what_is_missing(self):
-        page = self.get('/onboarding/')
+        page = self.get('/onboarding/profile/')
         self.assertEqual(page.status_code, 200)
         self.assertContains(page, 'Missing:')
         self.assertContains(page, 'business name')
@@ -144,12 +145,16 @@ class ProfileTests(SellerScreenBase):
 
     def test_a_suspended_seller_cannot_edit(self):
         SellerProfile.objects.filter(pk=self.profile.pk).update(approval_status=SellerProfile.APPROVAL_SUSPENDED)
-        response = self.post('/onboarding/profile/', PROFILE)
-        self.assertTrue(any('cannot be edited' in m for m in self.texts(response)))
+        self.post('/onboarding/profile/', PROFILE)
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.business_name, '')        # the page sends a suspended seller to the dashboard
+        with self.assertRaisesMessage(Exception, 'cannot be edited'):
+            services.update_profile(self.profile, actor=self.user, values={}, address={'line1': 'x', 'city': 'y'})
 
 
 class CategoryAndDocumentTests(SellerScreenBase):
     def test_apply_for_a_visible_category_once(self):
+        self.post('/onboarding/profile/', PROFILE)
         self.post('/onboarding/categories/apply/', {'category': self.food.pk})
         self.assertEqual(SellerCategory.objects.get(seller=self.profile).status, SellerCategory.PENDING_DOCS)
         response = self.post('/onboarding/categories/apply/', {'category': self.food.pk})
@@ -160,7 +165,8 @@ class CategoryAndDocumentTests(SellerScreenBase):
     def test_a_hidden_category_is_not_offered_and_is_refused(self):
         self.crafts.is_active = False
         self.crafts.save()
-        page = self.get('/onboarding/')
+        self.post('/onboarding/profile/', PROFILE)
+        page = self.get('/onboarding/categories/')
         self.assertNotContains(page, '>Handicrafts<')
         with self.assertRaisesMessage(Exception, 'not open'):
             services.apply_for_category(self.profile, self.crafts, actor=self.user)
@@ -214,53 +220,148 @@ class CategoryAndDocumentTests(SellerScreenBase):
 
 
 class SubmitAndStatusTests(SellerScreenBase):
-    def upload_mandatory(self):
-        for row in services.document_checklist(self.profile)[:3]:
-            self.post('/onboarding/documents/upload/', {'row': row['key'], 'file': upload('d.pdf', PDF_BYTES, 'application/pdf')})
+    def upload_all(self):
+        for row in services.document_checklist(self.profile):
+            data = {'row': row['key'], 'file': upload('d.pdf', PDF_BYTES, 'application/pdf')}
+            if row['document_type'].has_expiry:
+                data['expires_on'] = FUTURE.isoformat()
+            self.post('/onboarding/documents/upload/', data)
 
-    def test_submit_needs_the_profile_the_declaration_and_the_documents(self):
-        response = self.post('/onboarding/documents/submit/', {'accept': 'on'})
-        self.assertTrue(any('Finish your profile' in m for m in self.texts(response)))
+    def ready(self):
+        """Profile, one category and every document done: the seller is on the confirmation step."""
         self.post('/onboarding/profile/', PROFILE)
-        response = self.post('/onboarding/documents/submit/', {'accept': 'on'})
-        self.assertTrue(any('Missing required documents' in m for m in self.texts(response)))
-        self.upload_mandatory()
-        response = self.post('/onboarding/documents/submit/', {})
+        self.post('/onboarding/categories/apply/', {'category': self.food.pk})
+        self.upload_all()
+
+    def last_code(self):
+        from django.core import mail
+        return re.search(r'application is (\d{6})', mail.outbox[-1].body).group(1)
+
+    def send_application(self):
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        return self.post('/onboarding/verify/', {'code': self.last_code()})
+
+    def test_the_steps_open_in_order(self):
+        for path in ('/onboarding/categories/', '/onboarding/documents/', '/onboarding/confirm/', '/onboarding/verify/'):
+            response = self.get(path)
+            self.assertEqual(response.status_code, 302, path)
+            self.assertTrue(response.url.endswith('/onboarding/profile/'), path)
+        self.post('/onboarding/profile/', PROFILE)
+        self.assertEqual(self.get('/onboarding/categories/').status_code, 200)
+        self.assertTrue(self.get('/onboarding/documents/').url.endswith('/onboarding/categories/'))
+        self.post('/onboarding/categories/apply/', {'category': self.food.pk})
+        self.assertEqual(self.get('/onboarding/documents/').status_code, 200)
+        self.assertTrue(self.get('/onboarding/confirm/').url.endswith('/onboarding/documents/'))
+        self.upload_all()
+        self.assertEqual(self.get('/onboarding/confirm/').status_code, 200)
+        self.assertTrue(self.get('/onboarding/').url.endswith('/onboarding/confirm/'))
+
+    def test_the_declaration_is_needed_before_a_code_is_sent(self):
+        from django.core import mail
+        self.ready()
+        response = self.post('/onboarding/confirm/', {})
         self.assertTrue(any('declaration' in m for m in self.texts(response)))
-        self.post('/onboarding/documents/submit/', {'accept': 'on'})
+        self.assertEqual(len(mail.outbox), 0)
+
+    def test_the_wrong_code_does_not_submit_and_the_right_one_does(self):
+        self.ready()
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        response = self.post('/onboarding/verify/', {'code': '000000'})
+        self.assertContains(response, 'not right')
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_DRAFT)
+        self.post('/onboarding/verify/', {'code': self.last_code()})
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_UNDER_REVIEW)
+        self.assertEqual(SellerCategory.objects.get(seller=self.profile).status, SellerCategory.UNDER_REVIEW)
+        self.assertNotIn('onboarding_code', self.client.session)
+
+    def test_five_wrong_tries_end_the_code(self):
+        self.ready()
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        for _ in range(5):
+            self.post('/onboarding/verify/', {'code': '000000'})
+        response = self.post('/onboarding/verify/', {'code': '000000'})
+        self.assertContains(response, 'Ask for a new code')
+
+    def test_a_code_cannot_be_asked_for_again_straight_away(self):
+        from django.core import mail
+        self.ready()
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        response = self.post('/onboarding/verify/resend/')
+        self.assertTrue(any('Please wait' in m for m in self.texts(response)))
+        self.assertEqual(len(mail.outbox), 1)
+
+    def test_a_sent_application_waits_on_a_dashboard_with_the_menu_closed(self):
+        self.ready()
+        self.send_application()
+        page = self.get('/dashboard/')
+        self.assertContains(page, 'Your application is with the team')
+        self.assertContains(page, 'gf-nav-locked')
+        self.assertNotContains(page, 'href="/products/"')
+        self.assertTrue(self.get('/products/').url.endswith('/dashboard/'))
+        self.assertTrue(self.get('/onboarding/profile/').url.endswith('/dashboard/'))
+        self.assertTrue(self.get('/onboarding/confirm/').url.endswith('/dashboard/'))
+
+    def test_needs_info_emails_the_seller_and_the_dashboard_shows_the_update_page(self):
+        from django.core import mail
+        self.ready()
+        self.send_application()
+        mail.outbox.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            transition_seller(self.profile, SellerProfile.APPROVAL_NEEDS_INFO, actor=self.master,
+                              note='The address proof is blurry. Please upload a clearer scan.')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertIn('The address proof is blurry', mail.outbox[0].body)
+        self.assertTrue(Notification.objects.filter(user=self.user, title__contains='more information').exists())
+        response = self.get('/dashboard/')
+        self.assertTrue(response.url.endswith('/update/'))
+        page = self.get('/update/')
+        self.assertContains(page, 'The address proof is blurry')
+        self.assertTrue(self.get('/products/').url.endswith('/dashboard/'))
+        self.post('/update/send/', {})
+        self.profile.refresh_from_db()
+        self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_NEEDS_INFO)     # no declaration, no send
+        self.post('/update/send/', {'accept': 'on'})
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_UNDER_REVIEW)
 
-    def test_needs_info_shows_the_masters_reason_and_resubmits(self):
-        self.post('/onboarding/profile/', PROFILE)
-        self.upload_mandatory()
-        self.post('/onboarding/documents/submit/', {'accept': 'on'})
-        transition_seller(self.profile, SellerProfile.APPROVAL_NEEDS_INFO, actor=self.master,
-                          note='The address proof is blurry. Please upload a clearer scan.')
-        page = self.get('/onboarding/')
-        self.assertContains(page, 'The address proof is blurry')
-        self.assertContains(page, 'Submit for approval')
-        self.post('/onboarding/documents/submit/', {'accept': 'on'})
-        self.profile.refresh_from_db()
-        self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_UNDER_REVIEW)
+    def test_a_category_sent_back_shows_on_the_update_page_and_goes_back_for_review(self):
+        from django.core import mail
+        from seller.services import set_seller_category_status
+        self.ready()
+        self.send_application()
+        application = SellerCategory.objects.get(seller=self.profile)
+        mail.outbox.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            set_seller_category_status(application, SellerCategory.NEEDS_INFO, actor=self.master, note='Add the FSSAI number.')
+        self.assertEqual(len(mail.outbox), 1)
+        self.assertTrue(self.get('/dashboard/').url.endswith('/update/'))
+        self.assertContains(self.get('/update/'), 'Add the FSSAI number.')
+        self.post('/update/send/', {'accept': 'on'})
+        application.refresh_from_db()
+        self.assertEqual(application.status, SellerCategory.UNDER_REVIEW)
 
     def test_a_rejected_seller_sees_why_and_can_start_again(self):
-        self.post('/onboarding/profile/', PROFILE)
-        self.upload_mandatory()
-        self.post('/onboarding/documents/submit/', {'accept': 'on'})
+        self.ready()
+        self.send_application()
         transition_seller(self.profile, SellerProfile.APPROVAL_REJECTED, actor=self.master,
                           note='The PAN does not match the business name.')
-        self.assertContains(self.get('/onboarding/'), 'The PAN does not match the business name.')
+        self.assertContains(self.get('/dashboard/'), 'The PAN does not match the business name.')
         self.post('/onboarding/reopen/')
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_DRAFT)
 
-    def test_a_rejected_document_shows_its_reason(self):
-        self.upload_mandatory()
+    def test_a_rejected_document_shows_its_reason_and_the_seller_is_told(self):
+        from django.core import mail
+        self.ready()
         document = SellerDocument.objects.filter(document_type=self.bank).get()
         from seller.services import review_document
-        review_document(document, actor=self.master, decision=SellerDocument.REJECTED, reason='Account holder name is cut off.')
-        self.assertContains(self.get('/onboarding/'), 'Account holder name is cut off.')
+        mail.outbox.clear()
+        with self.captureOnCommitCallbacks(execute=True):
+            review_document(document, actor=self.master, decision=SellerDocument.REJECTED, reason='Account holder name is cut off.')
+        self.assertContains(self.get('/onboarding/documents/'), 'Account holder name is cut off.')
+        self.assertEqual(len(mail.outbox), 1)
 
     def test_an_unapproved_seller_is_sent_from_the_dashboard_to_onboarding(self):
         response = self.get('/dashboard/')
@@ -270,12 +371,18 @@ class SubmitAndStatusTests(SellerScreenBase):
     def test_an_approved_seller_sees_the_dashboard(self):
         self.post('/onboarding/profile/', PROFILE)
         self.approve_seller()
-        self.assertContains(self.get('/dashboard/'), 'You are approved')
+        page = self.get('/dashboard/')
+        self.assertContains(page, 'You are approved')
+        self.assertNotContains(page, 'gf-nav-locked')
 
 
 # --- products ---------------------------------------------------------------------------------------------
 
 class ProductTests(SellerScreenBase):
+    def setUp(self):
+        super().setUp()
+        self.approve_seller()
+
     def test_a_product_needs_a_category_the_seller_applied_for(self):
         page = self.get('/products/new/')
         self.assertContains(page, 'Apply for a category first')
@@ -387,16 +494,15 @@ class ProductTests(SellerScreenBase):
         response = self.post(f'/products/{product.pk}/publish/')
         self.assertTrue(any('Cannot move product' in m for m in self.texts(response)))
 
-    def test_a_seller_who_is_not_approved_sees_a_disabled_publish_button_and_cannot_publish(self):
+    def test_a_seller_who_is_not_approved_cannot_open_products_or_publish(self):
         self.apply_food()
         product = self.draft()
-        Product.objects.filter(pk=product.pk).update(status=c.PRODUCT_APPROVED)
-        page = self.get(f'/products/{product.pk}/')
-        self.assertContains(page, 'cannot publish until your seller account is approved')
-        response = self.post(f'/products/{product.pk}/publish/')
-        self.assertTrue(any('seller is not approved' in m for m in self.texts(response)))
+        SellerProfile.objects.filter(pk=self.profile.pk).update(approval_status=SellerProfile.APPROVAL_UNDER_REVIEW)
+        for path in ('/products/', '/products/new/', f'/products/{product.pk}/'):
+            self.assertTrue(self.get(path).url.endswith('/dashboard/'), path)
+        self.post(f'/products/{product.pk}/publish/')
         product.refresh_from_db()
-        self.assertEqual(product.status, c.PRODUCT_APPROVED)
+        self.assertEqual(product.status, c.PRODUCT_DRAFT)
 
     def test_editing_a_live_or_approved_product_returns_it_to_review(self):
         self.approve_seller()
@@ -421,6 +527,7 @@ class ProductTests(SellerScreenBase):
 class ImageTests(SellerScreenBase):
     def setUp(self):
         super().setUp()
+        self.approve_seller()
         self.apply_food()
         self.product = self.draft()
 
@@ -497,6 +604,7 @@ class ImageTests(SellerScreenBase):
 class IsolationTests(SellerScreenBase):
     def setUp(self):
         super().setUp()
+        self.approve_seller()
         self.apply_food()
         self.mine = self.draft(title='Mine')
         self.theirs_profile = self.other_seller()
@@ -545,7 +653,8 @@ class IsolationTests(SellerScreenBase):
         self.assertEqual(self.their_application.status, SellerCategory.APPROVED)
 
     def test_the_onboarding_page_shows_only_my_applications_and_documents(self):
-        self.assertNotContains(self.get('/onboarding/'), 'sc-other@example.com')
+        self.assertNotContains(self.get('/onboarding/profile/'), 'sc-other@example.com')
+        self.assertNotContains(self.get('/dashboard/'), 'sc-other@example.com')
 
 
 class AccessMatrixTests(SellerScreenBase):
@@ -559,9 +668,12 @@ class AccessMatrixTests(SellerScreenBase):
         self.application = SellerCategory.objects.get(seller=self.profile)
         p, i = self.product.pk, self.image.pk
         self.urls = [
-            ('GET', '/dashboard/'), ('GET', '/onboarding/'), ('POST', '/onboarding/profile/'),
+            ('GET', '/dashboard/'), ('GET', '/onboarding/'), ('GET', '/onboarding/profile/'),
+            ('POST', '/onboarding/profile/'), ('GET', '/onboarding/categories/'), ('GET', '/onboarding/documents/'),
+            ('GET', '/onboarding/confirm/'), ('GET', '/onboarding/verify/'), ('POST', '/onboarding/verify/resend/'),
+            ('GET', '/update/'), ('POST', '/update/send/'),
             ('POST', '/onboarding/categories/apply/'), ('POST', f'/onboarding/categories/{self.application.pk}/submit/'),
-            ('POST', '/onboarding/documents/upload/'), ('POST', '/onboarding/documents/submit/'),
+            ('POST', '/onboarding/documents/upload/'),
             ('POST', '/onboarding/reopen/'), ('GET', '/notifications/'), ('GET', '/products/'), ('GET', '/products/new/'),
             ('GET', f'/products/{p}/'), ('POST', f'/products/{p}/edit/'), ('POST', f'/products/{p}/variants/save/'),
             ('POST', f'/products/{p}/images/add/'), ('POST', f'/products/{p}/images/{i}/primary/'),
@@ -574,10 +686,11 @@ class AccessMatrixTests(SellerScreenBase):
         public = {'index', 'login', 'logout', 'unauthorized', 'forgot_password', 'reset_password', 'signup', 'verify_email'}
         names = {p.name for p in seller_urls.urlpatterns if p.name not in public}
         self.assertEqual(names, {
-            'dashboard', 'onboarding', 'profile_save', 'category_apply', 'category_submit', 'document_upload',
-            'documents_submit', 'reopen', 'notifications', 'products_list', 'product_create', 'product_detail', 'product_edit',
+            'dashboard', 'onboarding', 'onboarding_profile', 'onboarding_categories', 'onboarding_documents',
+            'onboarding_confirm', 'onboarding_verify', 'onboarding_resend', 'update_info', 'update_send',
+            'category_apply', 'category_submit', 'document_upload', 'reopen', 'notifications', 'products_list', 'product_create', 'product_detail', 'product_edit',
             'variant_save', 'image_add', 'image_primary', 'image_remove', 'product_submit', 'product_publish'})
-        self.assertEqual(len(self.urls), len(names))
+        self.assertEqual(len({path for _, path in self.urls}), len(names))      # a path may be listed for GET and POST
 
     def blocked(self, response):
         return response.status_code in (403, 302)
@@ -616,7 +729,12 @@ class AccessMatrixTests(SellerScreenBase):
         for method, path in self.urls:
             if method == 'GET':
                 with self.subTest(url=path):
-                    self.assertEqual(self.get(path).status_code, 200)
+                    response = self.get(path)
+                    # An approved seller has finished onboarding, so the step pages send them to the dashboard.
+                    sent_on = path.startswith('/onboarding/') and path != '/onboarding/profile/' or path == '/update/'
+                    self.assertEqual(response.status_code, 302 if sent_on else 200, path)
+                    if sent_on:
+                        self.assertTrue(response.url.endswith('/dashboard/'), path)
 
 
 # --- one flow from sign-up to a live product --------------------------------------------------------------
@@ -635,8 +753,9 @@ class FullFlowTests(SellerScreenBase):
                 data['expires_on'] = FUTURE.isoformat()
             self.post('/onboarding/documents/upload/', data)
         application = SellerCategory.objects.get(seller=self.profile)
-        self.post(f'/onboarding/categories/{application.pk}/submit/')
-        self.post('/onboarding/documents/submit/', {'accept': 'on'})
+        self.post('/onboarding/confirm/', {'accept': 'on'})
+        from django.core import mail
+        self.post('/onboarding/verify/', {'code': re.search(r'application is (\d{6})', mail.outbox[-1].body).group(1)})
         self.profile.refresh_from_db()
         self.assertEqual(self.profile.approval_status, SellerProfile.APPROVAL_UNDER_REVIEW)
 
@@ -730,8 +849,10 @@ class DemoSellerScreensTests(TestCase):
                 client.cookies[settings.SESSION_COOKIE_NAME] = self._session_for(slug)
                 for path in ('/dashboard/', '/onboarding/', '/products/', '/products/new/'):
                     response = client.get(path, HTTP_HOST=host_header('seller'))
-                    # The dashboard sends a seller who is not approved on to the onboarding page.
-                    expected = 302 if path == '/dashboard/' and slug != 'approved' else 200
+                    # A draft goes to its step and a seller the team asked for more goes to the update page; the
+                    # others see a waiting or status page. Products open only for an approved seller.
+                    expected = {'/dashboard/': 302 if slug in ('draft', 'needsinfo') else 200,
+                                '/onboarding/': 302}.get(path, 200 if slug == 'approved' else 302)
                     self.assertEqual(response.status_code, expected, f'{slug} {path}')
                 statuses[slug] = SellerProfile.objects.get(user__email=f'seller-{slug}@demo.graamfactory.test').approval_status
         self.assertEqual(set(statuses.values()), {'DRAFT', 'UNDER_REVIEW', 'NEEDS_INFO', 'APPROVED', 'REJECTED', 'SUSPENDED'})

@@ -5,9 +5,7 @@
 <div class="gf-card">
   <div class="gf-card-head"><h2>Your account</h2>{% include "ui/status_chip.html" with status=seller.approval_status label=seller.get_approval_status_display %}</div>
   {% if status_reason %}<p><strong>From the Graam Factory team:</strong> {{ status_reason }}</p>{% endif %}
-  {% if seller.approval_status != "APPROVED" %}<p>You can prepare products now, but you cannot publish until you are approved.
-    <a class="gf-btn gf-btn--lime" href="{% url 'onboarding' %}">Continue getting approved</a></p>
-  {% elif gaps %}<p>Your profile is missing: {{ gaps|join:", " }}. <a class="gf-row-link" href="{% url 'onboarding' %}">Finish it</a>.</p>
+  {% if gaps %}<p>Your profile is missing: {{ gaps|join:", " }}. <a class="gf-row-link" href="{% url 'onboarding_profile' %}">Finish it</a>.</p>
   {% else %}<p>You are approved.</p>{% endif %}
 </div>
 <div class="gf-grid gf-grid--stats" style="margin-top:16px;">
