@@ -42,10 +42,13 @@ def _client_config():
     }, redirect_uri
 
 
+# PKCE is switched off on purpose: the library keeps its code verifier on the Flow object, but the callback builds a new
+# Flow, so Google rejected the exchange with "Missing code verifier". This is a server-side client with a secret and a state check.
 def build_authorization_url():
     """Returns (authorization_url, state)."""
     config, redirect_uri = _client_config()
-    flow = Flow.from_client_config(config, scopes=_scopes(), redirect_uri=redirect_uri)
+    flow = Flow.from_client_config(config, scopes=_scopes(), redirect_uri=redirect_uri,
+                                    autogenerate_code_verifier=False)
     state = secrets.token_urlsafe(32)
     authorization_url, _ = flow.authorization_url(
         access_type='online',
@@ -62,7 +65,8 @@ def exchange_code_for_identity(code):
     Returns a dict with: sub, email, email_verified, first_name, last_name, picture.
     """
     config, redirect_uri = _client_config()
-    flow = Flow.from_client_config(config, scopes=_scopes(), redirect_uri=redirect_uri)
+    flow = Flow.from_client_config(config, scopes=_scopes(), redirect_uri=redirect_uri,
+                                    autogenerate_code_verifier=False)
     try:
         flow.fetch_token(code=code)
     except Exception as exc:
