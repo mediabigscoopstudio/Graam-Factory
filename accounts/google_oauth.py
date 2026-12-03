@@ -3,12 +3,15 @@ that account creation/linking follows the exact Phase 1 spec rules.
 
 Never log tokens or other sensitive identity fields from this module.
 """
+import logging
 import os
 import secrets
 
 from google.auth.transport import requests as google_requests
 from google.oauth2 import id_token as google_id_token
 from google_auth_oauthlib.flow import Flow
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_SCOPES = ['openid', 'email', 'profile']
 
@@ -63,6 +66,8 @@ def exchange_code_for_identity(code):
     try:
         flow.fetch_token(code=code)
     except Exception as exc:
+        # The kind of failure only (never the code or a token), so the server log says why sign-in failed.
+        logger.warning('Google sign-in: token exchange failed: %s: %s', type(exc).__name__, str(exc)[:300])
         raise GoogleOAuthError('Could not exchange the authorization code.') from exc
 
     client_id = config['web']['client_id']
@@ -71,6 +76,7 @@ def exchange_code_for_identity(code):
             flow.credentials.id_token, google_requests.Request(), client_id
         )
     except ValueError as exc:
+        logger.warning('Google sign-in: identity token not accepted: %s', str(exc)[:300])
         raise GoogleOAuthError('Could not verify the Google identity token.') from exc
 
     return {
