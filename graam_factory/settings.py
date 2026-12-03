@@ -38,6 +38,11 @@ SECRET_KEY = os.environ.get(
 # SECURITY WARNING: don't run with debug turned on in production!
 DEBUG = os.environ.get('DJANGO_DEBUG', 'True') == 'True'
 
+# Refuse to start a non-debug server on the built-in development key: that would make every session and reset link forgeable.
+if not DEBUG and SECRET_KEY.startswith('django-insecure-'):
+    from django.core.exceptions import ImproperlyConfigured
+    raise ImproperlyConfigured('Set DJANGO_SECRET_KEY in .env before running with DJANGO_DEBUG=False.')
+
 # Locally this defaults to just localhost/127.0.0.1. In production, set the
 # DJANGO_ALLOWED_HOSTS env var (comma-separated) to the real domain, e.g.
 # ".graamfactory.com" to cover graamfactory.com plus every django-hosts
@@ -234,6 +239,11 @@ CSRF_COOKIE_SECURE = not DEBUG
 # https://www.graamfactory.com,https://seller.graamfactory.com,...
 _csrf_trusted_origins = os.environ.get('DJANGO_CSRF_TRUSTED_ORIGINS', '')
 CSRF_TRUSTED_ORIGINS = [o for o in _csrf_trusted_origins.split(',') if o]
+
+# Behind nginx (or any proxy that ends HTTPS), Django only sees plain http. Without this line SECURE_SSL_REDIRECT sends every
+# request round and round in a loop. Set DJANGO_BEHIND_PROXY=true only when the proxy sets X-Forwarded-Proto itself.
+if os.environ.get('DJANGO_BEHIND_PROXY', '').lower() == 'true':
+    SECURE_PROXY_SSL_HEADER = ('HTTP_X_FORWARDED_PROTO', 'https')
 
 if not DEBUG:
     SECURE_SSL_REDIRECT = True
