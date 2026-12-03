@@ -3,12 +3,13 @@ from django.contrib.auth.admin import UserAdmin as DjangoUserAdmin
 from django.core.exceptions import PermissionDenied, ValidationError
 
 from . import seller_states as states
+from .purge import PurgeAdminMixin
 from .models import ConsentRecord, CustomerProfile, SellerProfile, StaffProfile, User
 from .services import transition_seller
 
 
 @admin.register(User)
-class UserAdmin(DjangoUserAdmin):
+class UserAdmin(PurgeAdminMixin, DjangoUserAdmin):
     ordering = ['email']
     list_display = ['email', 'first_name', 'last_name', 'is_active', 'is_staff', 'is_superuser']
     search_fields = ['email', 'first_name', 'last_name']
@@ -53,7 +54,7 @@ def _run_seller_transition(modeladmin, request, queryset, to_status):
 
 
 @admin.register(SellerProfile)
-class SellerProfileAdmin(admin.ModelAdmin):
+class SellerProfileAdmin(PurgeAdminMixin, admin.ModelAdmin):
     list_display = ['user', 'approval_status', 'entity_type', 'pan_masked', 'approved_at', 'created_at']
     list_filter = ['approval_status', 'entity_type']
     search_fields = ['user__email', 'business_name']

@@ -185,3 +185,15 @@ class Stock(models.Model):
 
     def __str__(self):
         return f'{self.variant} at {self.ship_from}'
+
+
+from django.db import transaction as _transaction          # noqa: E402
+from django.db.models.signals import post_delete as _post_delete          # noqa: E402
+from django.dispatch import receiver as _receiver          # noqa: E402
+
+
+@_receiver(_post_delete, sender=SellerDocument)
+def _remove_document_file(sender, instance, **kwargs):
+    """A deleted document takes its file with it."""
+    if instance.file:
+        _transaction.on_commit(lambda: instance.file.delete(save=False))

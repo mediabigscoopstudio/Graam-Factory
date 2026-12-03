@@ -1,0 +1,19 @@
+{% extends "admin/base_site.html" %}
+{% block content %}
+<h1>Delete permanently</h1>
+<p><strong>This cannot be undone.</strong> Everything listed goes at once, including the uploaded files. Nothing is emailed.</p>
+<ul>
+  {% for item in items %}
+  <li style="margin-bottom:10px;"><strong>{{ item.obj }}</strong>
+    {% if item.blocked %}<br><span style="color:#ba2121;">Cannot be deleted: {{ item.blocked }}</span>
+    {% else %}{% for line in item.lines %}<br>{{ line }}{% endfor %}{% endif %}</li>
+  {% endfor %}
+</ul>
+<form method="post">{% csrf_token %}
+  {% if bulk %}<input type="hidden" name="action" value="purge_selected">
+  {% for item in items %}<input type="hidden" name="_selected_action" value="{{ item.obj.pk }}">{% endfor %}{% endif %}
+  <input type="hidden" name="purge_confirm" value="yes">
+  {% if can_go %}<input type="submit" value="Yes, delete permanently" style="background:#ba2121;color:#fff;">{% endif %}
+  <a href="javascript:history.back()" class="button cancel-link">No, take me back</a>
+</form>
+{% endblock %}

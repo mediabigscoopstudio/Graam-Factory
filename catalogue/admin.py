@@ -1,4 +1,5 @@
 from django.contrib import admin, messages
+from accounts.purge import PurgeAdminMixin
 from django.core.exceptions import PermissionDenied, ValidationError
 
 from . import constants as c
@@ -95,7 +96,7 @@ class ProductImageInline(admin.TabularInline):
 
 
 @admin.register(Product)
-class ProductAdmin(admin.ModelAdmin):
+class ProductAdmin(PurgeAdminMixin, admin.ModelAdmin):
     """Admins verify and show or hide products. They never edit product content.
 
     Allowed here: activate (paused to active) and stop (active to paused). Everything else is read-only.
@@ -109,8 +110,6 @@ class ProductAdmin(admin.ModelAdmin):
     def has_add_permission(self, request):
         return False
 
-    def has_delete_permission(self, request, obj=None):
-        return False
     inlines = [ProductVariantInline, ProductImageInline]
     actions = ['activate_products', 'stop_products']
 
@@ -138,7 +137,4 @@ class ProductAdmin(admin.ModelAdmin):
 
     def has_add_permission(self, request):
         # Products are created by sellers through the seller portal, not in admin.
-        return False
-
-    def has_delete_permission(self, request, obj=None):
         return False
