@@ -53,6 +53,7 @@ table { border-collapse: collapse; }
   padding: 20px 16px; position: sticky; top: 0; height: 100vh; overflow-y: auto;
 }
 .gf-sidebar-logo { display: block; margin-bottom: 24px; }
+.gf-sidebar-logo img { display: block; width: 100%; max-width: 190px; height: auto; }
 .gf-sidebar-logo span { font-family: 'Archivo Black', sans-serif; font-size: 18px; text-transform: uppercase; color: var(--cream); }
 .gf-nav { display: flex; flex-direction: column; gap: 6px; }
 .gf-nav-link, .gf-nav-disabled {

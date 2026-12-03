@@ -14,7 +14,7 @@
 <a class="sr-only" href="#main">Skip to content</a>
 <div class="gf-app">
   <aside class="gf-sidebar" aria-label="Master navigation">
-    <a class="gf-sidebar-logo" href="{% url 'dashboard' %}"><span>Graam Factory</span></a>
+    <a class="gf-sidebar-logo" href="{% url 'dashboard' %}"><img src="{% static 'logos/Logo_Horizontal_Dark.webp' %}" alt="Graam Factory" width="180" height="auto"></a>
     <nav>
       <ul class="gf-nav">
         <li><a class="gf-nav-link" href="{% url 'dashboard' %}"{% if active_nav == 'overview' %} aria-current="page"{% endif %}>Overview</a></li>
