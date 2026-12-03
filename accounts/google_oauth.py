@@ -16,9 +16,18 @@ logger = logging.getLogger(__name__)
 DEFAULT_SCOPES = ['openid', 'email', 'profile']
 
 
+# Google answers with the long names for "email" and "profile". Asking with the short ones makes the library stop with
+# "Scope has changed", so the short names are turned into the long ones before the request.
+SCOPE_NAMES = {
+    'email': 'https://www.googleapis.com/auth/userinfo.email',
+    'profile': 'https://www.googleapis.com/auth/userinfo.profile',
+}
+
+
 def _scopes():
     raw = os.environ.get('GOOGLE_OAUTH_SCOPES')
-    return raw.split() if raw else DEFAULT_SCOPES
+    names = raw.split() if raw else DEFAULT_SCOPES
+    return [SCOPE_NAMES.get(name, name) for name in names]
 
 
 class GoogleOAuthError(Exception):
