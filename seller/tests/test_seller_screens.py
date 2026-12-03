@@ -292,6 +292,20 @@ class SubmitAndStatusTests(SellerScreenBase):
         self.assertTrue(any('Please wait' in m for m in self.texts(response)))
         self.assertEqual(len(mail.outbox), 1)
 
+    def test_the_right_code_opens_the_welcome_page_once_and_get_started_opens_the_dashboard(self):
+        self.ready()
+        response = self.send_application()
+        self.assertEqual(response.redirect_chain[-1][0], '/onboarding/welcome/')
+        self.assertContains(response, 'Get started')
+        self.assertContains(response, 'confetti')
+        start = self.get('/onboarding/welcome/start/')
+        self.assertTrue(start.url.endswith('/dashboard/'))
+        self.assertTrue(self.get('/onboarding/welcome/').url.endswith('/dashboard/'))     # shown once
+
+    def test_the_welcome_page_is_closed_to_a_seller_who_has_not_sent_the_application(self):
+        self.ready()
+        self.assertTrue(self.get('/onboarding/welcome/').url.endswith('/dashboard/'))
+
     def test_a_sent_application_waits_on_a_dashboard_with_the_menu_closed(self):
         self.ready()
         self.send_application()
@@ -670,7 +684,8 @@ class AccessMatrixTests(SellerScreenBase):
         self.urls = [
             ('GET', '/dashboard/'), ('GET', '/onboarding/'), ('GET', '/onboarding/profile/'),
             ('POST', '/onboarding/profile/'), ('GET', '/onboarding/categories/'), ('GET', '/onboarding/documents/'),
-            ('GET', '/onboarding/confirm/'), ('GET', '/onboarding/verify/'), ('POST', '/onboarding/verify/resend/'),
+            ('GET', '/onboarding/confirm/'), ('GET', '/onboarding/verify/'), ('GET', '/onboarding/welcome/'),
+            ('GET', '/onboarding/welcome/start/'), ('POST', '/onboarding/verify/resend/'),
             ('GET', '/update/'), ('POST', '/update/send/'),
             ('POST', '/onboarding/categories/apply/'), ('POST', f'/onboarding/categories/{self.application.pk}/submit/'),
             ('POST', '/onboarding/documents/upload/'),
@@ -687,7 +702,7 @@ class AccessMatrixTests(SellerScreenBase):
         names = {p.name for p in seller_urls.urlpatterns if p.name not in public}
         self.assertEqual(names, {
             'dashboard', 'onboarding', 'onboarding_profile', 'onboarding_categories', 'onboarding_documents',
-            'onboarding_confirm', 'onboarding_verify', 'onboarding_resend', 'update_info', 'update_send',
+            'onboarding_confirm', 'onboarding_verify', 'onboarding_resend', 'onboarding_welcome', 'onboarding_start', 'update_info', 'update_send',
             'category_apply', 'category_submit', 'document_upload', 'reopen', 'notifications', 'products_list', 'product_create', 'product_detail', 'product_edit',
             'variant_save', 'image_add', 'image_primary', 'image_remove', 'product_submit', 'product_publish'})
         self.assertEqual(len({path for _, path in self.urls}), len(names))      # a path may be listed for GET and POST

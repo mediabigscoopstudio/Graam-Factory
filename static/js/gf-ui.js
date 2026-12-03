@@ -22,8 +22,14 @@
     }
   });
 
-  // Toasts fade away on their own after a while; errors stay until dismissed.
-  document.querySelectorAll('.gf-toast--success, .gf-toast--info').forEach(function (toast) {
-    setTimeout(function () { toast.remove(); }, 6000);
-  });
+  // Toasts fade away on their own after a while; errors stay until dismissed. Also runs after a live page swap.
+  function fadeToasts() {
+    document.querySelectorAll('.gf-toast--success, .gf-toast--info').forEach(function (toast) {
+      if (toast.getAttribute('data-timer')) { return; }
+      toast.setAttribute('data-timer', '1');
+      setTimeout(function () { toast.remove(); }, 6000);
+    });
+  }
+  fadeToasts();
+  document.addEventListener('gf:swapped', fadeToasts);
 })();

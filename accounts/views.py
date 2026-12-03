@@ -60,6 +60,7 @@ def google_login_callback(request):
         return redirect(_login_url_for(login_host))
 
     user = User.objects.filter(email__iexact=identity['email']).first()
+    is_new = user is None
     if user is None:
         user = User.objects.create_user(
             email=identity['email'],
@@ -87,6 +88,13 @@ def google_login_callback(request):
     user.save()
 
     login(request, user, backend='django.contrib.auth.backends.ModelBackend')
+
+    name = user.first_name or 'there'
+    if is_new:
+        messages.success(request, f'Welcome to Graam Factory, {name}! ' + (
+            "Let's set up your seller profile." if intent == 'seller' else 'Glad to have you here.'))
+    else:
+        messages.success(request, f'Welcome back, {name}!')
 
     target_host = 'seller' if intent == 'seller' else 'www'
     return redirect(get_post_login_redirect(user, target_host))

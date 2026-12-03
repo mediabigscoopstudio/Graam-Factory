@@ -1,0 +1,30 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>Welcome · Graam Factory</title>
+<link rel="icon" type="image/webp" href="{% static 'logos/vector.webp' %}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@700;800;900&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="{% static 'css/seller-welcome.css' %}">
+</head>
+<body class="wl">
+<div class="wl-glow" aria-hidden="true"></div>
+<div class="confetti" aria-hidden="true">{% for i in confetti %}<span style="--i:{{ i }}"></span>{% endfor %}</div>
+<main class="wl-stage">
+  <img class="wl-logo" src="{% static 'logos/Logo_Horizontal_Dark.webp' %}" alt="Graam Factory" width="420">
+  <p class="wl-kicker">Application sent</p>
+  <h1 class="wl-title"><span>Welcome to the</span> <span class="wl-hot">Graam Factory</span> <span>family{% if request.user.first_name %}, {{ request.user.first_name }}{% endif %}!</span></h1>
+  <p class="wl-lead">Your profile and documents are with our team. We will email <strong>{{ email }}</strong> the moment there is a decision.</p>
+  <ol class="wl-steps">
+    <li><b>1</b><span>Our team checks your profile and documents</span></li>
+    <li><b>2</b><span>You get an email with the decision</span></li>
+    <li><b>3</b><span>Your dashboard opens: add products and start selling to the globe</span></li>
+  </ol>
+  <a class="wl-go" href="{% url 'onboarding_start' %}">Get started <span aria-hidden="true">&rarr;</span></a>
+</main>
+<img class="wl-ground" src="{% static 'images/seller-login/ground-desktop.png' %}" alt="" aria-hidden="true">
+</body>
+</html>

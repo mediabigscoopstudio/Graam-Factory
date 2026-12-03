@@ -243,3 +243,9 @@ a.gf-stat:hover { transform: translate(-3px, -3px); box-shadow: var(--shadow-lif
 @media (prefers-reduced-motion: reduce) {
   .gf-btn, a.gf-stat { transition: none; }
 }
+
+/* ---------- live pages ---------- */
+#gf-live { display: contents; }
+.gf-progress { position: fixed; top: 0; left: 0; height: 3px; width: 100%; z-index: 1000; background: var(--lime); transform: scaleX(0); transform-origin: left; opacity: 0; pointer-events: none; }
+.gf-progress.is-on { opacity: 1; transform: scaleX(.85); transition: transform 8s cubic-bezier(.1, .8, .2, 1); }
+.gf-btn[disabled] { cursor: progress; }

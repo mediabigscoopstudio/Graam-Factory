@@ -12,6 +12,7 @@
 </head>
 <body>
 <a class="sr-only" href="#main">Skip to content</a>
+<div id="gf-live">
 <div class="gf-app">
   <aside class="gf-sidebar" aria-label="Master navigation">
     <a class="gf-sidebar-logo" href="{% url 'dashboard' %}"><img src="{% static 'logos/Logo_Horizontal_Dark.webp' %}" alt="Graam Factory" width="180" height="auto"></a>
@@ -68,6 +69,8 @@
 </div>
 {% endif %}
 {% block dialogs %}{% endblock %}
-<script src="{% static 'js/gf-ui.js' %}" defer></script>
+</div>
+<script src="{% static 'js/gf-ui.js' %}?v=3" defer></script>
+<script src="{% static 'js/gf-live.js' %}?v=3" defer></script>
 </body>
 </html>

@@ -18,6 +18,8 @@ from .access import seller_required
 from .forms import ApplyCategoryForm, CodeForm, DeclarationForm, DocumentUploadForm, ProfileForm
 from .models import SellerCategory
 
+WELCOME_KEY = 'onboarding_welcome'
+
 STEP_URLS = {
     services.STEP_PROFILE: 'onboarding_profile', services.STEP_CATEGORIES: 'onboarding_categories',
     services.STEP_DOCUMENTS: 'onboarding_documents', services.STEP_CONFIRM: 'onboarding_confirm',
@@ -205,8 +207,8 @@ def verify_view(request):
         except (ValidationError, PermissionDenied) as error:
             messages.error(request, _text(error))
         else:
-            messages.success(request, 'Thank you. Your application is with the Graam Factory team.')
-            return _go('dashboard')
+            request.session[WELCOME_KEY] = True
+            return _go('onboarding_welcome')
     return _step_page(request, services.STEP_CODE, 'seller/onboarding/verify.html', {
         'form': form, 'email': request.user.email, 'wait': verification.seconds_until_resend(request)})
 
@@ -281,3 +283,21 @@ def category_submit_view(request, pk):
     except (ValidationError, PermissionDenied) as error:
         messages.error(request, _text(error))
     return _go('update_info')
+
+
+# --- after the code: the welcome page, then the dashboard -----------------------------------------------------
+
+@seller_required
+def welcome_view(request):
+    """A celebration page shown once after the application is sent. "Get started" opens the dashboard."""
+    if not request.session.get(WELCOME_KEY) or request.seller.approval_status not in (
+            SellerProfile.APPROVAL_DOCS_SUBMITTED, SellerProfile.APPROVAL_UNDER_REVIEW):
+        return _go('dashboard')
+    return render(request, 'seller/onboarding/welcome.html', {
+        'seller': request.seller, 'confetti': range(28), 'email': request.user.email})
+
+
+@seller_required
+def welcome_start_view(request):
+    request.session.pop(WELCOME_KEY, None)
+    return _go('dashboard')
