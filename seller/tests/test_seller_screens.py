@@ -562,7 +562,7 @@ class AccessMatrixTests(SellerScreenBase):
             ('GET', '/dashboard/'), ('GET', '/onboarding/'), ('POST', '/onboarding/profile/'),
             ('POST', '/onboarding/categories/apply/'), ('POST', f'/onboarding/categories/{self.application.pk}/submit/'),
             ('POST', '/onboarding/documents/upload/'), ('POST', '/onboarding/documents/submit/'),
-            ('POST', '/onboarding/reopen/'), ('GET', '/products/'), ('GET', '/products/new/'),
+            ('POST', '/onboarding/reopen/'), ('GET', '/notifications/'), ('GET', '/products/'), ('GET', '/products/new/'),
             ('GET', f'/products/{p}/'), ('POST', f'/products/{p}/edit/'), ('POST', f'/products/{p}/variants/save/'),
             ('POST', f'/products/{p}/images/add/'), ('POST', f'/products/{p}/images/{i}/primary/'),
             ('POST', f'/products/{p}/images/{i}/remove/'), ('POST', f'/products/{p}/submit/'),
@@ -571,11 +571,11 @@ class AccessMatrixTests(SellerScreenBase):
 
     def test_every_url_is_listed(self):
         from seller import urls as seller_urls
-        public = {'index', 'login', 'logout', 'unauthorized'}
+        public = {'index', 'login', 'logout', 'unauthorized', 'forgot_password', 'reset_password', 'signup', 'verify_email'}
         names = {p.name for p in seller_urls.urlpatterns if p.name not in public}
         self.assertEqual(names, {
             'dashboard', 'onboarding', 'profile_save', 'category_apply', 'category_submit', 'document_upload',
-            'documents_submit', 'reopen', 'products_list', 'product_create', 'product_detail', 'product_edit',
+            'documents_submit', 'reopen', 'notifications', 'products_list', 'product_create', 'product_detail', 'product_edit',
             'variant_save', 'image_add', 'image_primary', 'image_remove', 'product_submit', 'product_publish'})
         self.assertEqual(len(self.urls), len(names))
 

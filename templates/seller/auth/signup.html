@@ -1,0 +1,21 @@
+{% extends "seller/auth/shell.html" %}
+{% block title %}Create account{% endblock %}
+{% block content %}
+<span class="pill">Seller Dashboard</span>
+<h1>Create your seller account</h1>
+<p>We will email you a link to confirm your address. It works for 24 hours.</p>
+<form method="post" novalidate>{% csrf_token %}
+  <label for="name">Your name</label>
+  <input id="name" name="name" autocomplete="name" value="{{ name }}" required>
+  <label for="email">Email address</label>
+  <input id="email" name="email" type="email" autocomplete="email" value="{{ email }}" required>
+  <label for="password">Password</label>
+  <input id="password" name="password" type="password" autocomplete="new-password" required>
+  <p class="hint">At least 8 characters, not a common password, and not just numbers.</p>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <button class="btn btn-primary" type="submit">Create account <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
+</form>
+<div class="or">or</div>
+<a class="btn" href="{{ google_login_url }}">Continue with Google</a>
+<p class="links">Already have an account? <a href="{% url 'login' %}">Log in here</a></p>
+{% endblock %}

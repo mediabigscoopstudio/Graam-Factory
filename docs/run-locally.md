@@ -96,6 +96,26 @@ Modern browsers send `*.localhost` to 127.0.0.1. If yours does not, add this lin
 
 Master login is email and password only. There is no Google sign-in on the master host. Five wrong attempts lock that email and IP for 15 minutes.
 
+### Seller sign-up, email links and password reset (seller host)
+The flow follows the approved chart: sign up with Google or with a name, email and password; log in with Google or email;
+forgot password. Try it at `http://seller.localhost:8000/login/`:
+1. **Create a New Account** opens `/signup/`. After the form you see "Check your email". The same reply is shown for every address.
+2. **The email is printed in the terminal running `runserver`** (no mail server needed while developing). Copy the link from there.
+   The confirmation link works for 24 hours. Opening it confirms the address, creates the seller profile as a draft, and lets the seller log in.
+3. **Forgot password?** opens `/login/forgot/`. The reply is word for word the same whether or not the address has an account.
+   The emailed link works once and for one hour. The new password is typed twice. Saving it signs every other session out, emails a
+   confirmation and leaves a notice under the bell (top right of the seller dashboard, `/notifications/`).
+4. To send real mail, set these in `.env` (never in `.env.example`): `DJANGO_EMAIL_HOST`, `DJANGO_EMAIL_PORT`, `DJANGO_EMAIL_HOST_USER`,
+   `DJANGO_EMAIL_HOST_PASSWORD`, `DJANGO_EMAIL_USE_TLS`, `DJANGO_DEFAULT_FROM_EMAIL`. Links use `http` while `DJANGO_DEBUG=True` and `https`
+   otherwise (override with `DJANGO_URL_SCHEME`).
+
+### Google sign-in: `redirect_uri_mismatch`
+Google only accepts the exact redirect address you registered. The app sends the value of `GOOGLE_OAUTH_REDIRECT_URI`
+(`http://localhost:8000/accounts/google/callback/` locally). In Google Cloud Console, open the OAuth client, and under
+**Authorised redirect URIs** add that exact line (http, port 8000, trailing slash), and the production one:
+`https://www.<yourdomain>/accounts/google/callback/`. It can take a few minutes to apply. The "Continue with Google" buttons now start on the
+same host as that address, so the login state survives the round trip.
+
 ### Seller screens (seller host)
 Base URL `http://seller.localhost:8000`. The login page at `/login/` follows the approved desktop and mobile mockups: email and password
 (five wrong tries lock that email for 15 minutes), Continue with Google, and Create a New Account (which starts Google sign-up).

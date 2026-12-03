@@ -1,0 +1,7 @@
+{% extends "seller/base.html" %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Seller" title="Notifications" subtitle="Notes from Graam Factory about your account." %}
+<div class="gf-card">
+  <ol class="gf-timeline">{% for n in items %}<li>{% if n.is_new %}<span class="gf-chip gf-chip--pink">New</span> {% endif %}<strong>{{ n.title }}</strong><br><span class="gf-muted">{{ n.created_at|date:"d M Y, H:i" }}</span>{% if n.body %}<br>{{ n.body }}{% endif %}</li>{% empty %}<li class="gf-muted">Nothing here yet.</li>{% endfor %}</ol>
+</div>
+{% endblock %}

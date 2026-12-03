@@ -17,7 +17,7 @@ PORTAL_ROLES = {
 # the safe unauthorized page, Django admin's own auth, and static assets).
 # '/' itself is public too — it just redirects anonymous visitors to login.
 PUBLIC_PATHS = {'/'}
-PUBLIC_PREFIXES = ('/login/', '/logout/', '/unauthorized/', '/admin/', '/static/', '/media/')
+PUBLIC_PREFIXES = ('/login/', '/signup/', '/logout/', '/unauthorized/', '/admin/', '/static/', '/media/')
 
 
 class PortalAccessMiddleware:

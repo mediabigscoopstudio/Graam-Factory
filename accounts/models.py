@@ -190,6 +190,23 @@ class SellerProfile(models.Model):
         return f'******{self.pan[-4:]}' if self.pan else ''
 
 
+class Notification(models.Model):
+    """A message shown under the bell in the seller dashboard. Created by the system, read by the owner."""
+
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='notifications')
+    title = models.CharField(max_length=120)
+    body = models.TextField(blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    read_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at', '-pk']
+        indexes = [models.Index(fields=['user', 'read_at'], name='notification_user_read_idx')]
+
+    def __str__(self):
+        return f'{self.title} for {self.user.email}'
+
+
 class ConsentRecord(models.Model):
     """Append-only consent history. Changing consent creates a new row."""
 

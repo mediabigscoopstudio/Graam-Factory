@@ -1,0 +1,8 @@
+{% extends "seller/auth/shell.html" %}
+{% block title %}Password saved{% endblock %}
+{% block content %}
+<span class="pill">Password saved</span>
+<h1>All done</h1>
+<p>Your new password is saved and you are signed out everywhere else. We have emailed you a confirmation and left a note under the bell.</p>
+<a class="btn btn-primary" href="{% url 'login' %}">Log in</a>
+{% endblock %}

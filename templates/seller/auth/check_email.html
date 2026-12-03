@@ -1,0 +1,9 @@
+{% extends "seller/auth/shell.html" %}
+{% block title %}Check your email{% endblock %}
+{% block content %}
+<span class="pill">Almost there</span>
+<h1>Check your email</h1>
+<p>If we can use <strong>{{ email }}</strong>, a link is on its way. Open it within 24 hours to confirm your address, then log in.</p>
+<p class="hint">Nothing arrived? Look in spam, or sign up again with the same address to get a new link.</p>
+<a class="btn btn-primary" href="{% url 'login' %}">Go to log in</a>
+{% endblock %}

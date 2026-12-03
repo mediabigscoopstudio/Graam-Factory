@@ -1,0 +1,22 @@
+{% extends "seller/auth/shell.html" %}
+{% block title %}Choose a new password{% endblock %}
+{% block content %}
+{% if invalid %}
+<span class="pill">Link problem</span>
+<h1>That link did not work</h1>
+<p>{{ invalid }}</p>
+<a class="btn btn-primary" href="{% url 'forgot_password' %}">Ask for a new link</a>
+{% else %}
+<span class="pill">Seller Dashboard</span>
+<h1>Choose a new password</h1>
+<form method="post" novalidate>{% csrf_token %}
+  <label for="password">New password</label>
+  <input id="password" name="password" type="password" autocomplete="new-password" required>
+  <label for="password2">Type it again</label>
+  <input id="password2" name="password2" type="password" autocomplete="new-password" required>
+  <div class="hint"><ul>{% for rule in rules %}<li>{{ rule }}</li>{% endfor %}</ul></div>
+  {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
+  <button class="btn btn-primary" type="submit">Save password</button>
+</form>
+{% endif %}
+{% endblock %}

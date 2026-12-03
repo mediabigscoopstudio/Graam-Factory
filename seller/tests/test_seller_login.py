@@ -2,7 +2,7 @@
 from django.core.cache import cache
 from django.test import Client
 
-from accounts.models import CustomerProfile, SellerProfile, StaffProfile
+from accounts.models import CustomerProfile, SellerProfile, StaffProfile, User
 from accounts.tests.base import HostTestCase, host_header
 from accounts.tests.helpers import PASSWORD, make_seller, make_user
 from master.throttle import MAX_FAILURES
@@ -14,6 +14,7 @@ class SellerLoginTests(HostTestCase):
         cache.clear()
         self.addCleanup(cache.clear)
         self.profile = make_seller('login-seller@example.com')
+        User.objects.filter(pk=self.profile.user_id).update(email_verified=True)
 
     def get(self, client=None):
         return (client or self.client).get('/login/', HTTP_HOST=host_header('seller'))
@@ -30,9 +31,10 @@ class SellerLoginTests(HostTestCase):
                      'Showcase', 'Reach', 'Grow', 'Keep Your'):
             self.assertContains(page, text)
 
-    def test_google_and_create_account_both_start_the_seller_google_flow(self):
+    def test_google_starts_the_seller_google_flow_and_create_account_goes_to_the_sign_up_page(self):
         page = self.get()
-        self.assertContains(page, 'intent=seller', count=2)
+        self.assertContains(page, 'intent=seller', count=1)
+        self.assertContains(page, 'href="/signup/"')
 
     def test_no_password_is_ever_echoed_back(self):
         page = self.post('login-seller@example.com', 'not-the-password')
@@ -52,6 +54,7 @@ class SellerLoginTests(HostTestCase):
 
     def test_a_wrong_password_a_missing_account_and_a_google_only_account_get_the_same_message(self):
         google_only = make_seller('google-only@example.com')
+        User.objects.filter(pk=google_only.user_id).update(email_verified=True)
         google_only.user.set_unusable_password()
         google_only.user.save()
         messages = set()

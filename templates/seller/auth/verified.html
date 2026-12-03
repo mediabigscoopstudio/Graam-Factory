@@ -1,0 +1,15 @@
+{% extends "seller/auth/shell.html" %}
+{% block title %}Confirm email{% endblock %}
+{% block content %}
+{% if ok %}
+<span class="pill">Email confirmed</span>
+<h1>You are in</h1>
+<p>Your email is confirmed and your seller profile is ready. Log in to finish setting it up.</p>
+<a class="btn btn-primary" href="{% url 'login' %}">Log in</a>
+{% else %}
+<span class="pill">Link problem</span>
+<h1>That link did not work</h1>
+<p>{{ error }}</p>
+<a class="btn btn-primary" href="{% url 'signup' %}">Sign up again</a>
+{% endif %}
+{% endblock %}

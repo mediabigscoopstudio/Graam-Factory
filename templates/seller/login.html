@@ -42,9 +42,10 @@ svg { display:block; fill:none; stroke:currentColor; stroke-width:1.7; stroke-li
 .from p { margin:0; font-family:'Caveat', cursive; font-weight:400; font-size:3.4rem; line-height:3.3rem; transform:rotate(-9deg); transform-origin:0 0; }
 .from svg { position:absolute; left:1rem; top:14.6rem; width:9.5rem; height:3rem; stroke-width:1.6; }
 .art { position:absolute; left:0; top:35rem; width:71.6rem; display:block; }
+.logo, .kicker, .headline, .lead, .from { z-index:2; }   /* the words always sit on top of the picture */
 .ground, .benefits { display:none; }
 .hero { display:contents; }
-.toggle, .back { display:none; }
+.btn.toggle, .back { display:none; }
 
 /* ---------- the card ---------- */
 .card { position:absolute; left:1.2rem; top:88.5rem; width:69.2rem; height:69rem; background:var(--cream); color:#0f1a12;
@@ -64,6 +65,9 @@ form { margin:0; }
 .field input:focus { border-color:var(--green); box-shadow:0 0 0 .3rem rgba(0,50,29,.15); }
 .eye { position:absolute; right:1.1rem; top:50%; width:4.6rem; height:4.6rem; margin-top:-2.3rem; border:0; background:none; padding:.5rem; cursor:pointer; color:#16241b; }
 .eye svg { width:100%; height:100%; }
+.field.has-forgot { margin-bottom:3rem; }
+.forgot { position:absolute; right:.4rem; top:calc(100% + .7rem); font-size:1.7rem; font-weight:700; color:var(--green); text-decoration:none; }
+.forgot:hover { text-decoration:underline; }
 .error { margin:1rem 0 0; font-size:1.8rem; line-height:1.35; color:#a1163a; text-align:left; }
 .btn { display:flex; align-items:center; justify-content:center; gap:1.1rem; width:100%; height:5.8rem; border-radius:99rem;
   font:700 2.1rem 'Plus Jakarta Sans', sans-serif; text-decoration:none; cursor:pointer; border:.2rem solid var(--green); }
@@ -86,7 +90,8 @@ form { margin:0; }
   .js .page { height:100vh; height:100dvh; align-items:stretch; }
   .js .stage { height:100%; display:flex; flex-direction:column; overflow:hidden; }
   .js .hero { display:block; position:relative; flex:1 1 auto; min-height:0; overflow:hidden; container-type:size; }
-  .js .art { top:clamp(35rem, calc(100cqh - 49.5rem), 42rem); }
+  /* The picture sits on the sheet, never behind it: anchored to the bottom of the space above the sheet. */
+  .js .art { top:auto; bottom:0; -webkit-mask-image: linear-gradient(to right, transparent 0, #000 9%); mask-image: linear-gradient(to right, transparent 0, #000 9%); }
   .js .card { position:relative; left:auto; top:auto; width:auto; height:auto; flex:none; z-index:2;
     margin:-4.5rem 1.2rem 1.2rem; padding:2.3rem 4.5rem 3rem; display:flex; flex-direction:column;
     animation: sheet-in .35s cubic-bezier(.2,.8,.2,1) both; }
@@ -96,7 +101,7 @@ form { margin:0; }
   .js .sub { order:2; margin-top:.6rem; font-size:1.9rem; }
   .js .btn-google { order:3; margin-top:2.2rem; }
   .js .or-b { order:4; }
-  .js .toggle { order:5; display:flex; margin-top:0; }
+  .js .card .toggle { order:5; display:flex; margin-top:0; }
   .js .btn-create { order:6; margin-top:1.4rem; }
   .js .card form { order:3; display:none; }
   .js .or-a, .js .again { display:none; }
@@ -117,10 +122,20 @@ form { margin:0; }
   .js .card[data-step="email"] .field:first-child { margin-top:1.8rem; }
 }
 @keyframes sheet-in { from { transform: translateY(8%); } to { transform:none; } }
+/* Less room above the sheet (a short window, browser bars, the keyboard): the text tucks up and shrinks so the picture
+   still fits above the sheet. Measured on the space above the sheet, not on the window. */
+@container (max-height: 99.9rem) {
+  .js .lead, .js .from { display:none; }
+  .js .logo { left:3rem; top:3.2rem; width:26rem; }
+  .js .kicker { top:12.4rem; font-size:1.9rem; }
+  .js .headline { top:15rem; font-size:4.4rem; }
+  .js .headline .white { height:4.4rem; line-height:4.4rem; }
+  .js .headline .hl { height:4rem; line-height:4.1rem; padding:0 .7rem; border-radius:.7rem; }
+}
+/* Very little room (keyboard open, a small window): drop the words, shrink the picture to fit, then drop the picture too. */
+@container (max-height: 54.9rem) { .js .headline, .js .kicker { display:none; } .js .art { left:auto; right:0; width:calc((100cqh - 5rem) * 1.338); } }
+@container (max-height: 31.9rem) { .js .art { display:none; } .js .logo { left:15.7rem; } }
 @media (prefers-reduced-motion: reduce) { .js .card { animation:none; } }
-/* A short window (or the keyboard open) loses the paragraph first, then the small print, so the sheet always fits. */
-@media (max-width: 1179.98px) and (max-height: 760px) { .js .lead { display:none; } .js .from { display:none; } }
-@media (max-width: 1179.98px) and (max-height: 600px) { .js .kicker, .js .headline, .js .art { display:none; } .js .card h1 { font-size:3.2rem; } .js .sub { display:none; } }
 
 /* ---------- desktop ---------- */
 @media (min-width: 1180px) {
@@ -150,6 +165,8 @@ form { margin:0; }
   .field input { height:5.2rem; border-radius:1.2rem; padding:0 5.2rem 0 6.5rem; font-size:1.8rem; }
   .eye { width:4.4rem; height:4.4rem; margin-top:-2.2rem; right:1rem; }
   .btn { height:5.2rem; font-size:1.9rem; }
+  .field.has-forgot { margin-bottom:3rem; } .forgot { font-size:1.5rem; top:calc(100% + .7rem); }
+  .btn-primary { margin-top:1.2rem; }
   .btn-primary { margin:2rem 0 0 .2rem; width:calc(100% - .4rem); font-size:2rem; }
   .btn-google svg { width:2.9rem; height:2.9rem; }
   .or { margin:1.6rem 0; font-size:1.55rem; line-height:2rem; }
@@ -195,13 +212,14 @@ form { margin:0; }
           <label class="sr-only" for="email">Email address</label>
           <input id="email" name="email" type="email" autocomplete="email" placeholder="Email address" value="{{ email }}" required>
         </div>
-        <div class="field">
+        <div class="field has-forgot">
           <svg class="lead-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="4.5" y="10.5" width="15" height="10" rx="2.5"/><path d="M8 10.5V8a4 4 0 0 1 8 0v2.5"/><circle cx="12" cy="15.5" r="1.2" fill="currentColor"/></svg>
           <label class="sr-only" for="password">Password</label>
           <input id="password" name="password" type="password" autocomplete="current-password" placeholder="Password" required>
           <button type="button" class="eye" id="eye" aria-label="Show password" aria-pressed="false">
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 12s3.5-6.5 9-6.5S21 12 21 12s-3.5 6.5-9 6.5S3 12 3 12z"/><circle cx="12" cy="12" r="2.8"/><path id="eye-slash" d="M4 4l16 16"/></svg>
           </button>
+          <a class="forgot" href="{% url 'forgot_password' %}">Forgot password?</a>
         </div>
         {% if error %}<p class="error" role="alert">{{ error }}</p>{% endif %}
         {% for message in messages %}<p class="error" role="alert">{{ message }}</p>{% endfor %}
@@ -215,7 +233,7 @@ form { margin:0; }
       </a>
       <div class="or or-b">or</div>
       <button type="button" class="btn btn-primary toggle" id="to-email" aria-controls="login-form">Log in with email <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12h15M13 6l6 6-6 6"/></svg></button>
-      <a class="btn btn-outline btn-create" href="{{ google_login_url }}">
+      <a class="btn btn-outline btn-create" href="{% url 'signup' %}">
         <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9.5" cy="8" r="3.6"/><path d="M3 20c.4-3.6 3.1-5.6 6.5-5.6s6.1 2 6.5 5.6"/><path d="M19 8v6M16 11h6"/></svg>
         Create a New Account
       </a>

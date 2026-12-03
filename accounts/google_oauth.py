@@ -81,3 +81,17 @@ def exchange_code_for_identity(code):
         'last_name': claims.get('family_name', ''),
         'picture': claims.get('picture', ''),
     }
+
+
+def login_start_url(intent, *, fallback):
+    """Where the "Continue with Google" button points.
+
+    The login state is kept in the session, and a session cookie belongs to one host. Google sends the person back to the
+    host in GOOGLE_OAUTH_REDIRECT_URI, so the flow must start on that same host. `fallback` is used when it is not set.
+    """
+    from urllib.parse import urlparse
+    redirect_uri = os.environ.get('GOOGLE_OAUTH_REDIRECT_URI', '')
+    parsed = urlparse(redirect_uri)
+    if parsed.scheme and parsed.netloc:
+        return f'{parsed.scheme}://{parsed.netloc}/accounts/google/login/?intent={intent}'
+    return f'{fallback}?intent={intent}'

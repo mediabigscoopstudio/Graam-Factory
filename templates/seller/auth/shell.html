@@ -1,0 +1,46 @@
+{% load static %}<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="robots" content="noindex, nofollow">
+<title>{% block title %}Graam Factory Sellers{% endblock %} · Graam Factory</title>
+<link rel="icon" type="image/webp" href="{% static 'logos/vector.webp' %}">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root { --green:#00321d; --bg:#01301b; --cream:#faf3e8; --lime:#61fe39; }
+* { box-sizing:border-box; }
+body { margin:0; min-height:100vh; min-height:100dvh; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:24px;
+  padding:28px 16px; font-family:'Plus Jakarta Sans', system-ui, sans-serif; color:#0f1a12;
+  background: radial-gradient(120% 70% at 30% 10%, #03391f 0%, var(--bg) 55%, #002a17 100%); }
+.logo { width:min(260px, 62vw); display:block; }
+.card { width:100%; max-width:460px; background:var(--cream); border-radius:32px; padding:32px 30px 30px; box-shadow:0 4px 30px rgba(0,0,0,.2); }
+.pill { display:inline-block; background:#dff6c6; border-radius:99px; padding:7px 16px; font-weight:700; font-size:14px; color:#0c2514; }
+h1 { margin:14px 0 6px; font-size:28px; line-height:1.15; font-weight:800; letter-spacing:-.015em; }
+p { margin:0 0 14px; line-height:1.5; color:#3e423f; }
+label { display:block; margin:14px 0 6px; font-weight:600; font-size:14px; }
+input { width:100%; height:52px; border:2px solid #c4bfb9; border-radius:14px; background:var(--cream); padding:0 16px; font:500 17px 'Plus Jakarta Sans', sans-serif; color:#0f1a12; outline:none; }
+input:focus { border-color:var(--green); box-shadow:0 0 0 3px rgba(0,50,29,.15); }
+.hint { font-size:13px; color:#5c605d; margin:6px 0 0; }
+.hint ul { margin:6px 0 0; padding-left:18px; }
+.error { margin:14px 0 0; padding:10px 14px; border-radius:12px; background:#fde8ec; color:#8f1233; font-size:15px; line-height:1.4; }
+.ok { margin:14px 0 0; padding:10px 14px; border-radius:12px; background:#e3f7d4; color:#0c3a1f; font-size:15px; }
+.btn { display:flex; align-items:center; justify-content:center; gap:10px; width:100%; height:54px; margin-top:20px; border-radius:99px; border:2px solid var(--green);
+  font:700 17px 'Plus Jakarta Sans', sans-serif; text-decoration:none; cursor:pointer; background:var(--cream); color:#0f1a12; }
+.btn-primary { background:var(--green); color:#fff; }
+.btn-primary:hover { background:#04432a; }
+.btn svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.or { display:flex; align-items:center; gap:14px; margin:18px 0 0; color:#3e423f; font-size:14px; }
+.or::before, .or::after { content:""; flex:1; height:1px; background:#d9d3c8; }
+.links { margin-top:18px; text-align:center; font-size:15px; }
+.links a { color:var(--green); font-weight:800; text-decoration:none; }
+.links a:hover { text-decoration:underline; }
+</style>
+</head>
+<body>
+<a href="{% url 'login' %}" aria-label="Graam Factory sellers"><img class="logo" src="{% static 'images/seller-login/logo.png' %}" alt="Graam Factory. Bharat for the globe."></a>
+<main class="card">{% block content %}{% endblock %}</main>
+</body>
+</html>

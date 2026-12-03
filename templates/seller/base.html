@@ -27,6 +27,7 @@
     <header class="gf-topbar">
       <span class="gf-topbar-title">{{ page_title }}</span>
       <div class="gf-topbar-user">
+        <a class="gf-btn gf-btn--small gf-btn--ghost" href="{% url 'notifications' %}" aria-label="Notifications{% if unread_notifications %}, {{ unread_notifications }} new{% endif %}">&#128276;{% if unread_notifications %} <span class="gf-chip gf-chip--pink">{{ unread_notifications }}</span>{% endif %}</a>
         <span>{{ request.user.get_full_name }}</span>
         <form class="gf-form-inline" method="post" action="{% url 'logout' %}">{% csrf_token %}
           <button type="submit" class="gf-btn gf-btn--small gf-btn--ghost">Log out</button></form>

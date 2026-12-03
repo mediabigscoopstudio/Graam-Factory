@@ -100,6 +100,7 @@ TEMPLATES = [
         'OPTIONS': {
             'context_processors': [
                 'django.template.context_processors.request',
+                'accounts.context.notifications',
                 'django.contrib.auth.context_processors.auth',
                 'django.contrib.messages.context_processors.messages',
             ],
@@ -178,11 +179,35 @@ PRIVATE_MEDIA_ROOT = BASE_DIR / 'private_media'
 # Email
 # https://docs.djangoproject.com/en/6.1/topics/email/#topic-email-configuration
 
-MAILERS = {
-    'default': {
-        'BACKEND': 'django.core.mail.backends.console.EmailBackend',
-    },
-}
+# Locally mail is printed in the terminal running runserver. Set DJANGO_EMAIL_HOST (and the rest, in .env only) to send
+# real mail over SMTP. Nothing here ever holds a real password.
+if os.environ.get('DJANGO_EMAIL_HOST'):
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.smtp.EmailBackend',
+            'OPTIONS': {
+                'host': os.environ['DJANGO_EMAIL_HOST'],
+                'port': int(os.environ.get('DJANGO_EMAIL_PORT', '587')),
+                'username': os.environ.get('DJANGO_EMAIL_HOST_USER', ''),
+                'password': os.environ.get('DJANGO_EMAIL_HOST_PASSWORD', ''),
+                'use_tls': os.environ.get('DJANGO_EMAIL_USE_TLS', 'true').lower() == 'true',
+            },
+        },
+    }
+else:
+    MAILERS = {
+        'default': {
+            'BACKEND': 'django.core.mail.backends.console.EmailBackend',
+        },
+    }
+DEFAULT_FROM_EMAIL = os.environ.get('DJANGO_DEFAULT_FROM_EMAIL', 'Graam Factory <no-reply@graamfactory.com>')
+
+# Links in emails: http while developing, https otherwise, unless DJANGO_URL_SCHEME says so.
+URL_SCHEME = os.environ.get('DJANGO_URL_SCHEME') or ('http' if DEBUG else 'https')
+# A password reset link works once and for one hour. (Django also ends it when the password or last login changes.)
+PASSWORD_RESET_TIMEOUT = 60 * 60
+# An email confirmation link lasts 24 hours.
+EMAIL_VERIFY_MAX_AGE = 60 * 60 * 24
 
 
 # Authentication

@@ -2,13 +2,18 @@ from django.urls import path
 
 from accounts.views import logout_view, unauthorized_view
 
-from . import onboarding, products, views
+from . import auth_views, onboarding, products, views
 
 urlpatterns = [
     path('', views.index_view, name='index'),
     path('login/', views.login_view, name='login'),
     path('logout/', logout_view, name='logout'),
     path('unauthorized/', unauthorized_view, name='unauthorized'),
+    path('login/forgot/', auth_views.forgot_password_view, name='forgot_password'),
+    path('login/reset/<uidb64>/<token>/', auth_views.reset_password_view, name='reset_password'),
+    path('signup/', auth_views.signup_view, name='signup'),
+    path('signup/verify/<token>/', auth_views.verify_email_view, name='verify_email'),
+    path('notifications/', auth_views.notifications_view, name='notifications'),
     path('dashboard/', views.dashboard_view, name='dashboard'),
     path('onboarding/', onboarding.onboarding_view, name='onboarding'),
     path('onboarding/profile/', onboarding.profile_save_view, name='profile_save'),
