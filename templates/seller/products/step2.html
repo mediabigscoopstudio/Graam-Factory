@@ -1,0 +1,17 @@
+{% extends "seller/products/wizard_base.html" %}
+{% block step_body %}
+<form class="gf-card" method="post" action="{% url 'product_step' product.pk 2 %}" novalidate>{% csrf_token %}
+  <h2>Tell shoppers about it</h2>
+  {% if form.non_field_errors %}<ul class="gf-errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% include "ui/form_field.html" with field=form.description %}
+  {% include "ui/form_field.html" with field=form.story %}
+  {% include "ui/form_field.html" with field=form.claims %}
+  <h2 style="margin-top:22px;">Licence and label {% if regulated %}<span class="gf-chip gf-chip--pink">Required for this product</span>{% else %}<span class="gf-chip gf-chip--cream">Optional</span>{% endif %}</h2>
+  {% include "ui/form_field.html" with field=form.regulatory_details %}
+  <div class="pw-nav">
+    <a class="gf-btn gf-btn--ghost" href="{% url 'product_step' product.pk 1 %}">&larr; Back</a>
+    <button class="gf-btn gf-btn--ghost" type="submit" name="exit" value="1">Save and finish later</button>
+    <button class="gf-btn gf-btn--lime" type="submit">Save and continue &rarr;</button>
+  </div>
+</form>
+{% endblock %}

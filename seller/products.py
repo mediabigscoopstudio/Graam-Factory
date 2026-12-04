@@ -1,6 +1,7 @@
 """The seller's product screens. Every action calls catalogue.services or seller.services; no rule lives here."""
 from django.contrib import messages
 from django.core.exceptions import PermissionDenied, ValidationError
+from django.http import Http404, HttpResponseNotAllowed
 from django.shortcuts import get_object_or_404, redirect, render
 from django.urls import reverse
 from django.views.decorators.http import require_POST
@@ -13,7 +14,7 @@ from accounts.models import SellerProfile
 
 from . import selectors, services
 from .access import approved_seller_required as seller_required
-from .forms import ImageForm, ProductForm, VariantForm
+from .forms import ImageForm, ProductBasicsForm, ProductDetailsForm, VariantForm
 from .models import Stock
 
 
@@ -30,35 +31,172 @@ def _detail(product):
     return redirect(reverse('product_detail', args=[product.pk]))
 
 
-def _run(request, product, operation, success):
+STEP_NAMES = {1: 'Basics', 2: 'Details', 3: 'Variants & pricing', 4: 'Photos', 5: 'Review & submit'}
+STEP_LAST = 5
+
+
+def _step_url(product, step):
+    return reverse('product_step', args=[product.pk, step])
+
+
+def _back_to(product, step):
+    return redirect(_step_url(product, step))
+
+
+def _run(request, product, operation, success, step=None):
+    """Run one service call, tell the seller what happened, and return them to the step they were on."""
     try:
         operation()
         messages.success(request, success)
     except (ValidationError, PermissionDenied) as error:
         messages.error(request, _text(error))
-    return _detail(product)
+    return _back_to(product, step) if step else _detail(product)
+
+
+def _is_editable(product):
+    return product.status in catalogue.EDITABLE_WITHOUT_RESUBMIT | catalogue.EDITABLE_WITH_RESUBMIT
+
+
+def _complete(product):
+    """Which of steps 1 to 4 are finished. Step 5 is the review."""
+    images = product.images.all()
+    return {
+        1: True,
+        2: not catalogue.is_regulated(product) or bool((product.regulatory_details or '').strip()),
+        3: product.variants.exists(),
+        4: images.exists() and images.filter(is_primary=True).count() == 1,
+    }
+
+
+def _furthest(product):
+    """The first unfinished step: a draft cannot skip past it."""
+    done = _complete(product)
+    return next((n for n in (1, 2, 3, 4) if not done[n]), STEP_LAST)
+
+
+def _open_up_to(product):
+    """The last step this product may open. A draft goes step by step; a live or approved product may open any."""
+    return STEP_LAST if product.status in catalogue.EDITABLE_WITH_RESUBMIT else _furthest(product)
+
+
+def _stepper(product, current):
+    top = _open_up_to(product) if product else 1
+    done = _complete(product) if product else {}
+    return [{'n': n, 'name': name, 'current': n == current, 'done': bool(done.get(n)) and n != current and n <= top,
+             'url': _step_url(product, n) if product and n <= top else None} for n, name in STEP_NAMES.items()]
+
+
+def _variant_rows(product):
+    stock = {s.variant_id: s.quantity_on_hand for s in Stock.objects.filter(variant__product=product)}
+    rows = []
+    for variant in product.variants.order_by('pk'):
+        rows.append({'variant': variant, 'stock': stock.get(variant.pk, 0), 'form': VariantForm(initial={
+            'variant': variant.pk, 'sku': variant.sku, 'label': variant.label, 'price': variant.price_paise / 100,
+            'mrp': (variant.mrp_paise / 100) if variant.mrp_paise else None, 'stock': stock.get(variant.pk, 0),
+            'gst_rate': variant.gst_rate, 'hsn_code': variant.hsn_code, 'weight_grams': variant.weight_grams,
+            'length_mm': variant.length_mm, 'width_mm': variant.width_mm, 'height_mm': variant.height_mm})})
+    return rows
+
+
+REVIEW_STEP_FOR = {'licence': 2, 'variants': 3, 'images': 4}
+
+
+def _render_step(request, product, step, *, status=200, **extra):
+    """One page of the add or edit wizard. `product` is None only for step 1 of a new product."""
+    seller = request.seller
+    context = {
+        'page_title': product.title if product else 'Add a product', 'active_nav': 'products', 'product': product,
+        'step': step, 'step_name': STEP_NAMES[step], 'step_count': STEP_LAST, 'steps': _stepper(product, step),
+        'resubmits': bool(product) and product.status in catalogue.EDITABLE_WITH_RESUBMIT,
+        'has_pickup': seller.ship_from_addresses.filter(is_default=True, is_active=True).exists(),
+    }
+    if product and step == 1:
+        context['form'] = ProductBasicsForm(initial={f: getattr(product, f) for f in (
+            'title', 'origin_village', 'origin_district', 'origin_state', 'origin_pincode')}, with_category=False)
+    if not product:
+        categories = selectors.product_categories(seller)
+        context.update(form=ProductBasicsForm(categories=categories), has_categories=categories.exists())
+    if product and step == 2:
+        context['form'] = ProductDetailsForm(initial={f: getattr(product, f) for f in (
+            'description', 'story', 'claims', 'regulatory_details')})
+        context['regulated'] = catalogue.is_regulated(product)
+    if product and step == 3:
+        context.update(variants=_variant_rows(product), new_variant_form=VariantForm(), can_continue=product.variants.exists())
+    if product and step == 4:
+        context.update(images=product.images.order_by('sort_order', 'pk'), image_form=ImageForm(),
+                       can_continue=_complete(product)[4])
+    if product and step == 5:
+        problems = catalogue.submit_problems(product)
+        context.update(
+            problems=[{'message': m, 'step': REVIEW_STEP_FOR.get(k)} for k, m in problems], ready=not problems,
+            variants=_variant_rows(product), images=product.images.order_by('sort_order', 'pk'),
+            regulated=catalogue.is_regulated(product), can_submit=product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES))
+    context.update(extra)
+    return render(request, f'seller/products/step{step}.html', context, status=status)
 
 
 @seller_required
 def product_list_view(request):
+    products = list(selectors.seller_products(request.seller))
+    for product in products:
+        product.next_step = _furthest(product) if product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES) else None
     return render(request, 'seller/products/list.html', {
-        'page_title': 'Products', 'active_nav': 'products', 'products': selectors.seller_products(request.seller)})
+        'page_title': 'Products', 'active_nav': 'products', 'products': products})
 
 
 @seller_required
 def product_create_view(request):
+    """Step 1 of a new product. Saving it creates the draft, and the next steps fill it in."""
     categories = selectors.product_categories(request.seller)
-    form = ProductForm(request.POST or None, categories=categories)
+    form = ProductBasicsForm(request.POST or None, categories=categories)
     if request.method == 'POST' and form.is_valid():
         try:
             product = catalogue.create_product(request.seller, form.cleaned_data['category'], actor=request.user,
-                                               request=request, **form.product_fields())
-            messages.success(request, 'Draft saved. Add at least one variant and one photo, then submit it.')
-            return _detail(product)
+                                               request=request, **form.values())
         except (ValidationError, PermissionDenied) as error:
             messages.error(request, _text(error))
-    return render(request, 'seller/products/create.html', {
-        'page_title': 'Add a product', 'active_nav': 'products', 'form': form, 'has_categories': categories.exists()})
+        else:
+            messages.success(request, 'Draft started. Now describe it.')
+            return _back_to(product, 2)
+    return _render_step(request, None, 1, form=form)
+
+
+@seller_required
+def product_step_view(request, pk, step):
+    """Steps 1 to 5 of an existing product. Steps 1 and 2 save here; variants and photos save through their own URLs."""
+    product = _own_product(request, pk)
+    if step not in STEP_NAMES:
+        raise Http404
+    if not _is_editable(product):
+        messages.info(request, 'This product is with the team, so it cannot be edited right now.')
+        return _detail(product)
+    if step > _open_up_to(product):
+        return _back_to(product, _open_up_to(product))
+    if request.method == 'POST':
+        if step not in (1, 2):
+            return HttpResponseNotAllowed(['GET'])
+        return _save_step(request, product, step)
+    return _render_step(request, product, step)
+
+
+def _save_step(request, product, step):
+    form = ProductBasicsForm(request.POST, with_category=False) if step == 1 else ProductDetailsForm(request.POST)
+    if not form.is_valid():
+        return _render_step(request, product, step, form=form)
+    try:
+        product = catalogue.update_product(product, actor=request.user, request=request, **form.values())
+    except (ValidationError, PermissionDenied) as error:
+        messages.error(request, _text(error))
+        return _render_step(request, product, step, form=form)
+    messages.success(request, 'Saved.' + (' It goes back to the team for review.' if product.status == c.PRODUCT_SUBMITTED else ''))
+    if request.POST.get('exit'):
+        return redirect(reverse('products_list'))
+    if product.status not in catalogue.EDITABLE_WITHOUT_RESUBMIT | catalogue.EDITABLE_WITH_RESUBMIT:
+        return _detail(product)
+    nxt = min(step + 1, _open_up_to(product))
+    if nxt == step:
+        messages.info(request, 'Add the licence or label details to continue. This product needs them.')
+    return _back_to(product, nxt)
 
 
 def _outcome(product):
@@ -76,28 +214,16 @@ def _outcome(product):
     }
 
 
-def _context(request, product, *, edit_form=None, variant_forms=None, image_form=None):
-    editable = product.status in catalogue.EDITABLE_WITHOUT_RESUBMIT | catalogue.EDITABLE_WITH_RESUBMIT
+def _context(request, product):
+    """The read-only overview of a product: what the team decided, what is on it, and the next action."""
     seller = request.seller
-    initial = {f: getattr(product, f) for f in ('title', 'story', 'description', 'origin_village', 'origin_district',
-                                                'origin_state', 'origin_pincode', 'regulatory_details', 'claims')}
-    form = edit_form or ProductForm(initial=initial)
-    form.fields.pop('category', None)
-    stock = {s.variant_id: s.quantity_on_hand for s in Stock.objects.filter(variant__product=product)}
-    variants = []
-    for variant in product.variants.order_by('pk'):
-        variants.append({'variant': variant, 'stock': stock.get(variant.pk, 0), 'form': VariantForm(initial={
-            'variant': variant.pk, 'sku': variant.sku, 'label': variant.label, 'price': variant.price_paise / 100,
-            'mrp': (variant.mrp_paise / 100) if variant.mrp_paise else None, 'stock': stock.get(variant.pk, 0),
-            'gst_rate': variant.gst_rate, 'hsn_code': variant.hsn_code, 'weight_grams': variant.weight_grams,
-            'length_mm': variant.length_mm, 'width_mm': variant.width_mm, 'height_mm': variant.height_mm})})
     return {
-        'page_title': product.title, 'active_nav': 'products', 'product': product, 'form': form, 'editable': editable,
-        'resubmits': product.status in catalogue.EDITABLE_WITH_RESUBMIT, 'variants': variants,
-        'new_variant_form': variant_forms or VariantForm(), 'image_form': image_form or ImageForm(),
+        'page_title': product.title, 'active_nav': 'products', 'product': product, 'editable': _is_editable(product),
+        'resubmits': product.status in catalogue.EDITABLE_WITH_RESUBMIT, 'variants': _variant_rows(product),
         'images': product.images.order_by('sort_order', 'pk'),
         'outcome': _outcome(product), 'regulated': catalogue.is_regulated(product),
         'can_submit': product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES),
+        'continue_step': _furthest(product) if product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES) else 1,
         'can_publish': product.status == c.PRODUCT_APPROVED,
         'seller_approved': seller.approval_status == SellerProfile.APPROVAL_APPROVED,
         'has_pickup': seller.ship_from_addresses.filter(is_default=True, is_active=True).exists(),
@@ -115,29 +241,16 @@ def product_detail_view(request, pk):
 
 @require_POST
 @seller_required
-def product_edit_view(request, pk):
-    product = _own_product(request, pk)
-    form = ProductForm(request.POST, categories=selectors.product_categories(request.seller))
-    form.fields.pop('category')
-    if not form.is_valid():
-        return render(request, 'seller/products/detail.html', _context(request, product, edit_form=form))
-    return _run(request, product, lambda: catalogue.update_product(
-        product, actor=request.user, request=request, **form.product_fields()),
-        'Saved. A live or approved product goes back for review when its details change.')
-
-
-@require_POST
-@seller_required
 def variant_save_view(request, pk):
     product = _own_product(request, pk)
     form = VariantForm(request.POST)
     if not form.is_valid():
-        return render(request, 'seller/products/detail.html', _context(request, product, variant_forms=form))
+        return _render_step(request, product, 3, new_variant_form=form)
     variant_id = form.cleaned_data.get('variant')
     variant = get_object_or_404(ProductVariant, pk=variant_id, product=product) if variant_id else None
     return _run(request, product, lambda: services.save_variant_with_stock(
         product, actor=request.user, variant=variant, stock=form.cleaned_data['stock'], request=request,
-        **form.fields_for_service()), 'Variant saved.')
+        **form.fields_for_service()), 'Variant saved.', step=3)
 
 
 @require_POST
@@ -146,11 +259,11 @@ def image_add_view(request, pk):
     product = _own_product(request, pk)
     form = ImageForm(request.POST, request.FILES)
     if not form.is_valid():
-        return render(request, 'seller/products/detail.html', _context(request, product, image_form=form))
+        return _render_step(request, product, 4, image_form=form)
     data = form.cleaned_data
     return _run(request, product, lambda: catalogue.add_product_image(
         product, actor=request.user, file=data['file'], alt_text=data['alt_text'], is_primary=data['is_primary'],
-        sort_order=product.images.count(), request=request), 'Photo added.')
+        sort_order=product.images.count(), request=request), 'Photo added.', step=4)
 
 
 @require_POST
@@ -159,7 +272,7 @@ def image_primary_view(request, pk, image_pk):
     product = _own_product(request, pk)
     image = get_object_or_404(ProductImage, pk=image_pk, product=product)
     return _run(request, product, lambda: catalogue.set_primary_image(image, actor=request.user, request=request),
-                'Main photo changed.')
+                'Main photo changed.', step=4)
 
 
 @require_POST
@@ -168,7 +281,7 @@ def image_remove_view(request, pk, image_pk):
     product = _own_product(request, pk)
     image = get_object_or_404(ProductImage, pk=image_pk, product=product)
     return _run(request, product, lambda: catalogue.remove_product_image(image, actor=request.user, request=request),
-                'Photo removed.')
+                'Photo removed.', step=4)
 
 
 @require_POST

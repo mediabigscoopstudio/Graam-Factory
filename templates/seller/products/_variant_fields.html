@@ -1,0 +1,18 @@
+{% comment %}The variant form, in three short groups. Param: form (a VariantForm).{% endcomment %}
+{% for field in form %}{% if field.is_hidden %}{{ field }}{% endif %}{% endfor %}
+<fieldset class="pw-group"><legend>Pack and price</legend>
+  <div class="gf-grid gf-grid--two">
+    {% include "ui/form_field.html" with field=form.label %}{% include "ui/form_field.html" with field=form.sku %}
+    {% include "ui/form_field.html" with field=form.price %}{% include "ui/form_field.html" with field=form.mrp %}
+    {% include "ui/form_field.html" with field=form.stock %}
+  </div>
+</fieldset>
+<fieldset class="pw-group"><legend>Tax</legend>
+  <div class="gf-grid gf-grid--two">{% include "ui/form_field.html" with field=form.gst_rate %}{% include "ui/form_field.html" with field=form.hsn_code %}</div>
+</fieldset>
+<fieldset class="pw-group"><legend>Packed size, for shipping</legend>
+  <div class="gf-grid gf-grid--two">
+    {% include "ui/form_field.html" with field=form.weight_grams %}{% include "ui/form_field.html" with field=form.length_mm %}
+    {% include "ui/form_field.html" with field=form.width_mm %}{% include "ui/form_field.html" with field=form.height_mm %}
+  </div>
+</fieldset>

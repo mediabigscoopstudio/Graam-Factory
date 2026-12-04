@@ -84,18 +84,38 @@ class CodeForm(GFForm):
                                                          'pattern': '[0-9]{6}'}))
 
 
+
+
 CLAIM_CHOICES = [(code, code.replace('_', ' ').title()) for code in CLAIMS]
 
 
-class ProductForm(GFForm):
+class ProductBasicsForm(GFForm):
+    """Step 1: what it is and where it comes from. This is all a draft needs to exist."""
     category = CategoryChoiceField(queryset=Category.objects.none(), label='Category', empty_label='Choose…')
-    title = forms.CharField(max_length=200, label='Product name')
-    story = forms.CharField(required=False, label='Maker story or origin', widget=forms.Textarea(attrs={'rows': 3}))
-    description = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 4}))
+    title = forms.CharField(max_length=200, label='Product name', help_text='The name shoppers see, for example "Mango Pickle".')
     origin_village = forms.CharField(max_length=120, label='Village or town')
     origin_district = forms.CharField(max_length=120, label='District')
     origin_state = forms.CharField(max_length=80, label='State')
     origin_pincode = forms.CharField(max_length=6, label='Pincode')
+
+    def __init__(self, *args, categories=None, with_category=True, **kwargs):
+        super().__init__(*args, **kwargs)
+        if with_category:
+            self.fields['category'].queryset = categories if categories is not None else Category.objects.none()
+        else:
+            del self.fields['category']             # a product keeps its category once it exists
+
+    def values(self):
+        d = self.cleaned_data
+        return {k: d[k] for k in ('title', 'origin_village', 'origin_district', 'origin_state', 'origin_pincode')}
+
+
+class ProductDetailsForm(GFForm):
+    """Step 2: how it is described, what it claims, and the licence details a regulated product needs."""
+    description = forms.CharField(required=False, widget=forms.Textarea(attrs={'rows': 5}), label='Description',
+                                  help_text='What it is, how it tastes or feels, how to use it.')
+    story = forms.CharField(required=False, label='Maker story or origin', widget=forms.Textarea(attrs={'rows': 4}),
+                            help_text='Who makes it and how. Shoppers love this part.')
     claims = forms.MultipleChoiceField(required=False, choices=CLAIM_CHOICES, widget=forms.CheckboxSelectMultiple,
                                        label='Claims', help_text='Organic and GI tagged need a certificate on file.')
     regulatory_details = forms.CharField(
@@ -103,15 +123,14 @@ class ProductForm(GFForm):
         help_text='Required for food, cosmetics, kids and any product with claims: licence number, ingredients, '
                   'batch and expiry information as printed on the label.')
 
-    def __init__(self, *args, categories=None, **kwargs):
+    def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
-        self.fields['category'].queryset = categories if categories is not None else Category.objects.none()
         self.fields['claims'].widget.attrs.pop('class', None)
 
-    def product_fields(self):
+    def values(self):
         d = self.cleaned_data
-        return {k: d[k] for k in ('title', 'story', 'description', 'origin_village', 'origin_district',
-                                  'origin_state', 'origin_pincode', 'regulatory_details')} | {'claims': list(d['claims'])}
+        return {'description': d['description'], 'story': d['story'], 'regulatory_details': d['regulatory_details'],
+                'claims': list(d['claims'])}
 
 
 class VariantForm(GFForm):

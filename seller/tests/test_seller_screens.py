@@ -42,9 +42,17 @@ PROFILE = {'business_name': 'Orchha Pickles', 'entity_type': 'PROPRIETOR', 'phon
            'maker_story': 'Three women in Orchha make these pickles by hand.', 'state': 'Madhya Pradesh',
            'pincode': '472246', 'address_line1': '12 Mill Road', 'address_line2': '', 'city': 'Orchha'}
 
+BASICS_KEYS = ('title', 'origin_village', 'origin_district', 'origin_state', 'origin_pincode')
 PRODUCT = {'title': 'Mango Pickle', 'story': 'Made in small batches.', 'description': 'Raw mango in mustard oil.',
            'origin_village': 'Orchha', 'origin_district': 'Niwari', 'origin_state': 'Madhya Pradesh',
            'origin_pincode': '472246', 'regulatory_details': 'FSSAI 10000000000000. Contains mustard oil.'}
+
+def basics(**extra):
+    return {k: PRODUCT[k] for k in BASICS_KEYS} | extra
+
+
+DETAILS = {'description': 'Raw mango in mustard oil.', 'story': 'Made in small batches.',
+           'regulatory_details': 'FSSAI 10000000000000. Contains mustard oil.'}
 
 VARIANT = {'sku': 'MANGO-250', 'label': '250 g', 'price': '199.00', 'mrp': '249.00', 'stock': '40', 'gst_rate': '5',
            'hsn_code': '20019900', 'weight_grams': '300', 'length_mm': '100', 'width_mm': '80', 'height_mm': '60'}
@@ -511,20 +519,23 @@ class ProductTests(SellerScreenBase):
         page = self.get('/products/new/')
         self.assertContains(page, 'Apply for a category first')
         self.apply_food(SellerCategory.PENDING_DOCS)
-        self.assertContains(self.get('/products/new/'), 'Save draft')
+        self.assertContains(self.get('/products/new/'), 'Start my draft')
 
     def test_create_with_a_category_from_the_visible_tree(self):
         self.apply_food(SellerCategory.PENDING_DOCS)
-        response = self.post('/products/new/', dict(PRODUCT, category=self.food.pk, claims=['HANDMADE']))
+        response = self.post('/products/new/', basics(category=self.food.pk))
         product = Product.objects.get(seller=self.profile)
-        self.assertEqual((product.status, product.category, product.claims), (c.PRODUCT_DRAFT, self.food, ['HANDMADE']))
-        self.assertEqual(response.redirect_chain[-1][0], f'/products/{product.pk}/')
+        self.assertEqual((product.status, product.category), (c.PRODUCT_DRAFT, self.food))
+        self.assertEqual(response.redirect_chain[-1][0], f'/products/{product.pk}/step/2/')        # straight on to step 2
+        self.post(f'/products/{product.pk}/step/2/', dict(DETAILS, claims=['HANDMADE']))
+        product.refresh_from_db()
+        self.assertEqual((product.claims, product.description), (['HANDMADE'], 'Raw mango in mustard oil.'))
 
     def test_a_hidden_category_is_not_offered_for_new_products(self):
         self.apply_food(SellerCategory.PENDING_DOCS)
         self.food.is_active = False
         self.food.save()
-        response = self.post('/products/new/', dict(PRODUCT, category=self.food.pk))
+        response = self.post('/products/new/', basics(category=self.food.pk))
         self.assertFalse(Product.objects.exists())
         self.assertContains(response, 'Apply for a category first')
 
@@ -634,7 +645,7 @@ class ProductTests(SellerScreenBase):
         for status in (c.PRODUCT_APPROVED, c.PRODUCT_LIVE):
             product = self.draft(title=f'Product {status}')
             Product.objects.filter(pk=product.pk).update(status=status)
-            self.post(f'/products/{product.pk}/edit/', dict(PRODUCT, title=f'Edited {status}'))
+            self.post(f'/products/{product.pk}/step/1/', basics(title=f'Edited {status}'))
             product.refresh_from_db()
             self.assertEqual((product.status, product.title), (c.PRODUCT_SUBMITTED, f'Edited {status}'), status)
 
@@ -642,10 +653,115 @@ class ProductTests(SellerScreenBase):
         self.apply_food()
         product = self.draft()
         Product.objects.filter(pk=product.pk).update(status=c.PRODUCT_SUBMITTED)
-        response = self.post(f'/products/{product.pk}/edit/', dict(PRODUCT, title='Sneaky'))
-        self.assertTrue(any('cannot be edited' in m for m in self.texts(response)))
+        response = self.post(f'/products/{product.pk}/step/1/', basics(title='Sneaky'))
+        self.assertEqual(response.redirect_chain[-1][0], f'/products/{product.pk}/')      # sent to the overview, not the form
+        self.assertEqual(self.get(f'/products/{product.pk}/step/3/').status_code, 302)
         product.refresh_from_db()
         self.assertEqual(product.title, 'Test Pickle')
+
+
+class ProductWizardTests(SellerScreenBase):
+    """The five steps of adding and editing a product: basics, details, variants, photos, review."""
+
+    def setUp(self):
+        super().setUp()
+        self.approve_seller()
+        self.apply_food()
+        self.post('/onboarding/profile/', PROFILE)               # the pick-up address that stock is entered against
+
+    def start(self):
+        self.post('/products/new/', basics(category=self.food.pk))
+        return Product.objects.get(seller=self.profile)
+
+    def test_the_stepper_shows_five_steps_and_only_step_1_is_open_for_a_new_product(self):
+        page = self.get('/products/new/')
+        for name in ('Basics', 'Details', 'Variants', 'Photos', 'Review'):
+            self.assertContains(page, name)
+        self.assertContains(page, 'Step 1 of 5')
+        self.assertContains(page, 'is-locked')
+
+    def test_a_draft_cannot_skip_ahead_of_the_step_it_is_on(self):
+        product = self.start()                                   # Food is regulated: licence details come first
+        for step in (3, 4, 5):
+            response = self.get(f'/products/{product.pk}/step/{step}/')
+            self.assertTrue(response.url.endswith(f'/products/{product.pk}/step/2/'), step)
+        self.post(f'/products/{product.pk}/step/2/', DETAILS)
+        self.assertEqual(self.get(f'/products/{product.pk}/step/3/').status_code, 200)
+        self.assertTrue(self.get(f'/products/{product.pk}/step/4/').url.endswith('/step/3/'))        # no variant yet
+        self.post(f'/products/{product.pk}/variants/save/', VARIANT)
+        self.assertEqual(self.get(f'/products/{product.pk}/step/4/').status_code, 200)
+        self.assertTrue(self.get(f'/products/{product.pk}/step/5/').url.endswith('/step/4/'))        # no photo yet
+        self.post(f'/products/{product.pk}/images/add/', {'file': photo(), 'alt_text': 'Front'})
+        self.assertEqual(self.get(f'/products/{product.pk}/step/5/').status_code, 200)
+
+    def test_a_regulated_product_stays_on_step_2_until_the_licence_details_are_in(self):
+        product = self.start()
+        response = self.post(f'/products/{product.pk}/step/2/', dict(DETAILS, regulatory_details=''))
+        self.assertEqual(response.redirect_chain[-1][0], f'/products/{product.pk}/step/2/')
+        self.assertTrue(any('licence or label details' in m for m in self.texts(response)))
+
+    def test_save_and_finish_later_saves_and_goes_to_the_list(self):
+        product = self.start()
+        response = self.post(f'/products/{product.pk}/step/2/', dict(DETAILS, exit='1'))
+        self.assertEqual(response.redirect_chain[-1][0], '/products/')
+        product.refresh_from_db()
+        self.assertEqual(product.description, 'Raw mango in mustard oil.')
+        page = self.get('/products/')
+        self.assertContains(page, 'Continue')                    # the list says where to pick up again
+        self.assertContains(page, f'/products/{product.pk}/step/3/')
+
+    def test_the_review_step_lists_what_is_still_missing_and_keeps_submit_off(self):
+        product = self.start()
+        self.post(f'/products/{product.pk}/step/2/', DETAILS)
+        self.post(f'/products/{product.pk}/variants/save/', VARIANT)
+        self.post(f'/products/{product.pk}/images/add/', {'file': photo(), 'alt_text': 'Front'})
+        page = self.get(f'/products/{product.pk}/step/5/')                  # no FSSAI licence is on file for Food
+        self.assertContains(page, 'A few things are still missing')
+        self.assertContains(page, 'FSSAI_LICENCE')
+        self.assertContains(page, 'disabled')                                # the submit button stays off
+
+    def test_a_step_that_became_incomplete_sends_the_draft_back_to_it(self):
+        product = self.start()
+        self.post(f'/products/{product.pk}/step/2/', DETAILS)
+        self.post(f'/products/{product.pk}/variants/save/', VARIANT)
+        self.post(f'/products/{product.pk}/images/add/', {'file': photo(), 'alt_text': 'Front'})
+        Product.objects.filter(pk=product.pk).update(regulatory_details='')
+        self.assertTrue(self.get(f'/products/{product.pk}/step/5/').url.endswith('/step/2/'))
+
+    def test_every_step_page_for_an_editable_product_opens_and_saves_a_change(self):
+        product = self.draft()
+        make_variant(product)
+        make_image(product, is_primary=True)
+        for step in (1, 2, 3, 4, 5):
+            self.assertEqual(self.get(f'/products/{product.pk}/step/{step}/').status_code, 200, step)
+        self.post(f'/products/{product.pk}/step/1/', basics(title='Renamed Pickle'))
+        product.refresh_from_db()
+        self.assertEqual(product.title, 'Renamed Pickle')
+
+    def test_a_live_product_can_open_any_step_and_a_change_sends_it_back_for_review(self):
+        product = self.draft()
+        make_variant(product)
+        make_image(product, is_primary=True)
+        Product.objects.filter(pk=product.pk).update(status=c.PRODUCT_LIVE)
+        self.assertContains(self.get(f'/products/{product.pk}/step/4/'), 'sends it back to the Graam Factory team')
+        self.post(f'/products/{product.pk}/step/2/', DETAILS | {'story': 'A new story.'})
+        product.refresh_from_db()
+        self.assertEqual((product.status, product.story), (c.PRODUCT_SUBMITTED, 'A new story.'))
+
+    def test_the_overview_page_is_read_only_and_leads_into_the_steps(self):
+        product = self.draft()
+        page = self.get(f'/products/{product.pk}/')
+        self.assertContains(page, 'Continue editing')
+        self.assertNotContains(page, 'Save details')
+
+    def test_steps_that_are_not_1_or_2_do_not_accept_a_form_post(self):
+        product = self.start()
+        self.post(f'/products/{product.pk}/step/2/', DETAILS)
+        self.assertEqual(self.client.post(f'/products/{product.pk}/step/3/', {}, HTTP_HOST=host_header('seller')).status_code, 405)
+
+    def test_an_unknown_step_is_a_404(self):
+        product = self.start()
+        self.assertEqual(self.get(f'/products/{product.pk}/step/9/').status_code, 404)
 
 
 class ImageTests(SellerScreenBase):
@@ -745,12 +861,12 @@ class IsolationTests(SellerScreenBase):
         p, i = self.theirs.pk, self.their_image.pk
         before = (Product.objects.get(pk=p).status, Product.objects.get(pk=p).title, ProductImage.objects.count(),
                   AuditLog.objects.count())
-        for method, path in (('GET', f'/products/{p}/'), ('POST', f'/products/{p}/edit/'),
+        for method, path in (('GET', f'/products/{p}/'), ('GET', f'/products/{p}/step/1/'), ('POST', f'/products/{p}/step/1/'),
                              ('POST', f'/products/{p}/variants/save/'), ('POST', f'/products/{p}/images/add/'),
                              ('POST', f'/products/{p}/images/{i}/primary/'), ('POST', f'/products/{p}/images/{i}/remove/'),
                              ('POST', f'/products/{p}/submit/'), ('POST', f'/products/{p}/publish/')):
             with self.subTest(path=path):
-                data = dict(PRODUCT) if path.endswith('/edit/') else dict(VARIANT) if 'variants' in path else {}
+                data = basics() if '/step/' in path else dict(VARIANT) if 'variants' in path else {}
                 response = (self.client.get if method == 'GET' else self.client.post)(
                     path, *([data] if method == 'POST' else []), HTTP_HOST=host_header('seller'))
                 self.assertEqual(response.status_code, 404)
@@ -800,7 +916,8 @@ class AccessMatrixTests(SellerScreenBase):
             ('POST', '/onboarding/categories/apply/'), ('POST', f'/onboarding/categories/{self.application.pk}/submit/'),
             ('POST', '/onboarding/documents/upload/'),
             ('POST', '/onboarding/reopen/'), ('GET', '/notifications/'), ('GET', '/products/'), ('GET', '/products/new/'),
-            ('GET', f'/products/{p}/'), ('POST', f'/products/{p}/edit/'), ('POST', f'/products/{p}/variants/save/'),
+            ('GET', f'/products/{p}/'), ('GET', f'/products/{p}/step/1/'), ('POST', f'/products/{p}/step/1/'),
+            ('POST', f'/products/{p}/variants/save/'),
             ('POST', f'/products/{p}/images/add/'), ('POST', f'/products/{p}/images/{i}/primary/'),
             ('POST', f'/products/{p}/images/{i}/remove/'), ('POST', f'/products/{p}/submit/'),
             ('POST', f'/products/{p}/publish/'),
@@ -813,7 +930,7 @@ class AccessMatrixTests(SellerScreenBase):
         self.assertEqual(names, {
             'dashboard', 'onboarding', 'onboarding_profile', 'onboarding_categories', 'onboarding_documents',
             'onboarding_confirm', 'onboarding_verify', 'onboarding_resend', 'onboarding_welcome', 'onboarding_start', 'update_info', 'update_send',
-            'category_apply', 'category_submit', 'document_upload', 'reopen', 'notifications', 'products_list', 'product_create', 'product_detail', 'product_edit',
+            'category_apply', 'category_submit', 'document_upload', 'reopen', 'notifications', 'products_list', 'product_create', 'product_detail', 'product_step',
             'variant_save', 'image_add', 'image_primary', 'image_remove', 'product_submit', 'product_publish'})
         self.assertEqual(len({path for _, path in self.urls}), len(names))      # a path may be listed for GET and POST
 
@@ -896,11 +1013,13 @@ class FullFlowTests(SellerScreenBase):
         transition_seller(self.profile, SellerProfile.APPROVAL_APPROVED, actor=self.master, note='Welcome.')
 
         # 4. The seller creates a product, a variant with stock, two photos, and submits it.
-        response = self.post('/products/new/', dict(PRODUCT, category=self.food.pk))
+        self.post('/products/new/', basics(category=self.food.pk))                       # step 1
         product = Product.objects.get(seller=self.profile)
-        self.post(f'/products/{product.pk}/variants/save/', VARIANT)
-        self.post(f'/products/{product.pk}/images/add/', {'file': photo(), 'alt_text': 'Jar, front'})
+        self.post(f'/products/{product.pk}/step/2/', DETAILS)                            # step 2
+        self.post(f'/products/{product.pk}/variants/save/', VARIANT)                     # step 3
+        self.post(f'/products/{product.pk}/images/add/', {'file': photo(), 'alt_text': 'Jar, front'})   # step 4
         self.post(f'/products/{product.pk}/images/add/', {'file': photo('b.png'), 'alt_text': 'Jar, open'})
+        self.assertContains(self.get(f'/products/{product.pk}/step/5/'), 'Everything is ready')       # step 5
         self.post(f'/products/{product.pk}/submit/')
         product.refresh_from_db()
         self.assertEqual(product.status, c.PRODUCT_SUBMITTED)

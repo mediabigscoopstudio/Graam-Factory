@@ -16,45 +16,29 @@
   <div class="gf-stack">
     <section class="gf-card" aria-labelledby="d-heading">
       <div class="gf-card-head"><h2 id="d-heading">Details</h2>{% include "ui/status_chip.html" with status=product.status label=product.get_status_display %}</div>
+      <dl class="pw-sum"><dt>Name</dt><dd>{{ product.title }}</dd><dt>Category</dt><dd>{{ product.category.name }}</dd>
+        <dt>Made in</dt><dd>{{ product.origin_village }}, {{ product.origin_district }}, {{ product.origin_state }} {{ product.origin_pincode }}</dd>
+        <dt>Description</dt><dd>{{ product.description|default:"—" }}</dd><dt>Story</dt><dd>{{ product.story|default:"—" }}</dd>
+        <dt>Claims</dt><dd>{{ product.claims|join:", "|default:"None" }}</dd><dt>Licence</dt><dd>{{ product.regulatory_details|default:"—" }}</dd></dl>
       {% if editable %}
-      {% if resubmits %}<p class="gf-muted">This product is {{ product.get_status_display|lower }}. Changing its details sends it back for review.</p>{% endif %}
-      <form method="post" action="{% url 'product_edit' product.pk %}">{% csrf_token %}
-        {% if form.non_field_errors %}<ul class="gf-errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
-        <div class="gf-grid gf-grid--two">{% for field in form %}{% if field.name != "claims" and field.name != "regulatory_details" %}{% include "ui/form_field.html" with field=field %}{% endif %}{% endfor %}</div>
-        {% include "ui/form_field.html" with field=form.claims %}
-        {% include "ui/form_field.html" with field=form.regulatory_details %}
-        <button class="gf-btn gf-btn--lime" type="submit">Save details</button>
-      </form>
+      {% if resubmits %}<p class="gf-muted">This product is {{ product.get_status_display|lower }}. Changing it sends it back for review.</p>{% endif %}
+      <p><a class="gf-btn gf-btn--lime" href="{% url 'product_step' product.pk continue_step %}">{% if can_submit %}Continue editing{% else %}Edit this product{% endif %}</a></p>
       {% else %}<p class="gf-muted">This product is {{ product.get_status_display|lower }} and cannot be edited now.</p>{% endif %}
     </section>
 
     <section class="gf-card gf-card--flush" aria-labelledby="v-heading">
       <div class="gf-card-head"><h2 id="v-heading">Variants and stock</h2></div>
-      {% if not has_pickup %}<p style="padding:0 16px;">Add your pick-up address in <a class="gf-row-link" href="{% url 'onboarding' %}">Get approved</a> before entering stock.</p>{% endif %}
       <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Variants</caption>
-        <thead><tr><th scope="col">SKU</th><th scope="col">Pack</th><th scope="col" class="gf-table-num">Price</th><th scope="col" class="gf-table-num">MRP</th><th scope="col" class="gf-table-num">In stock</th>{% if editable %}<th scope="col"><span class="sr-only">Edit</span></th>{% endif %}</tr></thead>
+        <thead><tr><th scope="col">SKU</th><th scope="col">Pack</th><th scope="col" class="gf-table-num">Price</th><th scope="col" class="gf-table-num">MRP</th><th scope="col" class="gf-table-num">In stock</th></tr></thead>
         <tbody>{% for item in variants %}<tr><td class="gf-mono">{{ item.variant.sku }}</td><td>{{ item.variant.label }}</td>
-          <td class="gf-table-num">{{ item.variant.price_paise|money }}</td><td class="gf-table-num">{{ item.variant.mrp_paise|money }}</td><td class="gf-table-num">{{ item.stock }}</td>
-          {% if editable %}<td><button type="button" class="gf-btn gf-btn--small gf-btn--ghost" data-gf-dialog="dlg-variant-{{ item.variant.pk }}">Edit</button></td>{% endif %}</tr>
-        {% empty %}<tr><td colspan="6" class="gf-muted">No variants yet. Add one below.</td></tr>{% endfor %}</tbody></table></div>
-      {% if editable %}<p style="padding:0 16px 16px;"><button type="button" class="gf-btn gf-btn--lime" data-gf-dialog="dlg-variant-new">Add a variant</button></p>{% endif %}
+          <td class="gf-table-num">{{ item.variant.price_paise|money }}</td><td class="gf-table-num">{{ item.variant.mrp_paise|money }}</td><td class="gf-table-num">{{ item.stock }}</td></tr>
+        {% empty %}<tr><td colspan="5" class="gf-muted">No variants yet.</td></tr>{% endfor %}</tbody></table></div>
     </section>
 
     <section class="gf-card" aria-labelledby="i-heading">
-      <div class="gf-card-head"><h2 id="i-heading">Photos</h2><span class="gf-card-subtitle">JPEG, PNG or WebP, up to 5 MB each, at most 8.</span></div>
-      {% if images %}<ul class="gf-grid" style="grid-template-columns:repeat(auto-fill,minmax(150px,1fr));">
-        {% for image in images %}<li class="gf-card" style="padding:8px;box-shadow:none;">
-          <img src="{{ image.file.url }}" alt="{{ image.alt_text }}" style="width:100%;height:auto;display:block;">
-          <p class="gf-muted">{{ image.alt_text }}{% if image.is_primary %} · <strong>Main</strong>{% endif %}</p>
-          {% if editable %}<div class="gf-btn-row">
-            {% if not image.is_primary %}<form class="gf-form-inline" method="post" action="{% url 'image_primary' product.pk image.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--small gf-btn--ghost" type="submit">Make main</button></form>{% endif %}
-            <form class="gf-form-inline" method="post" action="{% url 'image_remove' product.pk image.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--small gf-btn--ink" type="submit">Remove</button></form></div>{% endif %}
-        </li>{% endfor %}</ul>{% else %}<p class="gf-muted">No photos yet.</p>{% endif %}
-      {% if editable %}
-      <form method="post" action="{% url 'image_add' product.pk %}" enctype="multipart/form-data">{% csrf_token %}
-        {% for field in image_form %}{% include "ui/form_field.html" with field=field %}{% endfor %}
-        <button class="gf-btn gf-btn--lime" type="submit">Add photo</button>
-      </form>{% endif %}
+      <div class="gf-card-head"><h2 id="i-heading">Photos</h2></div>
+      {% if images %}<ul class="pw-photos pw-photos--small">{% for image in images %}<li class="pw-photo{% if image.is_primary %} is-main{% endif %}"><img src="{{ image.file.url }}" alt="{{ image.alt_text }}">{% if image.is_primary %}<p><span class="gf-chip gf-chip--lime">Main</span></p>{% endif %}</li>{% endfor %}</ul>
+      {% else %}<p class="gf-muted">No photos yet.</p>{% endif %}
     </section>
   </div>
 
@@ -63,7 +47,7 @@
       <div class="gf-card-head"><h2 id="a-heading">Next step</h2></div>
       {% if can_submit %}
       <p>{% if regulated %}This product needs licence or label details before you submit it. {% endif %}It also needs one variant, one photo and one main photo.</p>
-      <form method="post" action="{% url 'product_submit' product.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--lime" type="submit">Submit for review</button></form>
+      <p><a class="gf-btn gf-btn--lime" href="{% url 'product_step' product.pk 5 %}">Review and submit</a></p>
       {% elif product.status == "SUBMITTED" %}<p>With the team for review. You will see their decision here.</p>
       {% elif can_publish %}
         {% if seller_approved %}<p>Approved. Publishing makes it visible to shoppers.</p>
@@ -78,25 +62,4 @@
       <ol class="gf-timeline">{% for row in timeline %}<li><strong class="gf-mono">{{ row.action }}</strong><br><span class="gf-muted">{{ row.created_at|date:"d M Y, H:i" }}</span>{% if row.note %}<br>{{ row.note }}{% endif %}</li>{% empty %}<li class="gf-muted">Nothing yet.</li>{% endfor %}</ol></section>
   </div>
 </div>
-{% endblock %}
-
-{% block dialogs %}
-{% if editable %}
-{% for item in variants %}
-<dialog id="dlg-variant-{{ item.variant.pk }}" class="gf-dialog" aria-labelledby="dlg-variant-{{ item.variant.pk }}-t">
-  <form method="post" action="{% url 'variant_save' product.pk %}" class="gf-dialog-body">{% csrf_token %}
-    <h2 id="dlg-variant-{{ item.variant.pk }}-t">Edit {{ item.variant.label }}</h2>
-    {% for field in item.form %}{% if field.is_hidden %}{{ field }}{% else %}{% include "ui/form_field.html" with field=field %}{% endif %}{% endfor %}
-    <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" class="gf-btn gf-btn--lime">Save</button></div>
-  </form>
-</dialog>
-{% endfor %}
-<dialog id="dlg-variant-new" class="gf-dialog" aria-labelledby="dlg-variant-new-t"{% if new_variant_form.errors %} open{% endif %}>
-  <form method="post" action="{% url 'variant_save' product.pk %}" class="gf-dialog-body">{% csrf_token %}
-    <h2 id="dlg-variant-new-t">Add a variant</h2>
-    {% for field in new_variant_form %}{% if field.is_hidden %}{{ field }}{% else %}{% include "ui/form_field.html" with field=field %}{% endif %}{% endfor %}
-    <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" class="gf-btn gf-btn--lime">Add</button></div>
-  </form>
-</dialog>
-{% endif %}
 {% endblock %}

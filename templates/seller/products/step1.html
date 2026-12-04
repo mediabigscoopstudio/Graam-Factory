@@ -1,0 +1,24 @@
+{% extends "seller/products/wizard_base.html" %}
+{% block step_body %}
+{% if not has_categories and not product %}
+<div class="gf-card"><p>Apply for a category first, then come back to add products.</p><a class="gf-btn gf-btn--lime" href="{% url 'onboarding' %}">Get approved</a></div>
+{% else %}
+<form class="gf-card" method="post" action="{% if product %}{% url 'product_step' product.pk 1 %}{% else %}{% url 'product_create' %}{% endif %}" novalidate>{% csrf_token %}
+  <h2>What are you selling?</h2>
+  {% if form.non_field_errors %}<ul class="gf-errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% if product %}<p class="gf-muted">Category: <strong>{{ product.category.name }}</strong>. The team can move it to a better one while reviewing.</p>
+  {% else %}{% include "ui/form_field.html" with field=form.category %}{% endif %}
+  {% include "ui/form_field.html" with field=form.title %}
+  <h2 style="margin-top:22px;">Where is it made?</h2>
+  <div class="gf-grid gf-grid--two">
+    {% include "ui/form_field.html" with field=form.origin_village %}{% include "ui/form_field.html" with field=form.origin_district %}
+    {% include "ui/form_field.html" with field=form.origin_state %}{% include "ui/form_field.html" with field=form.origin_pincode %}
+  </div>
+  <div class="pw-nav">
+    <a class="gf-btn gf-btn--ghost" href="{% url 'products_list' %}">Cancel</a>
+    {% if product %}<button class="gf-btn gf-btn--ghost" type="submit" name="exit" value="1">Save and finish later</button>{% endif %}
+    <button class="gf-btn gf-btn--lime" type="submit">{% if product %}Save and continue{% else %}Start my draft{% endif %} &rarr;</button>
+  </div>
+</form>
+{% endif %}
+{% endblock %}

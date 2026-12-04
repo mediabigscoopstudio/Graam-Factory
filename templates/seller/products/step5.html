@@ -1,0 +1,36 @@
+{% extends "seller/products/wizard_base.html" %}
+{% load gf_ui %}
+{% block step_body %}
+<section class="gf-card" aria-labelledby="chk">
+  <div class="gf-card-head"><h2 id="chk">{% if ready %}Everything is ready{% else %}A few things are still missing{% endif %}</h2></div>
+  {% if problems %}<ul class="pw-checks">{% for p in problems %}<li><span class="gf-chip gf-chip--pink">Missing</span> {{ p.message }}{% if p.step %} <a class="gf-row-link" href="{% url 'product_step' product.pk p.step %}">Fix it</a>{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p>All the details, at least one variant and your photos are in place.</p>{% endif %}
+</section>
+
+<div class="gf-grid gf-grid--two" style="margin-top:16px;">
+  <section class="gf-card"><div class="gf-card-head"><h2>Basics</h2><a class="gf-row-link" href="{% url 'product_step' product.pk 1 %}">Edit</a></div>
+    <dl class="pw-sum"><dt>Name</dt><dd>{{ product.title }}</dd><dt>Category</dt><dd>{{ product.category.name }}</dd>
+      <dt>Made in</dt><dd>{{ product.origin_village }}, {{ product.origin_district }}, {{ product.origin_state }} {{ product.origin_pincode }}</dd></dl></section>
+  <section class="gf-card"><div class="gf-card-head"><h2>Details</h2><a class="gf-row-link" href="{% url 'product_step' product.pk 2 %}">Edit</a></div>
+    <dl class="pw-sum"><dt>Description</dt><dd>{{ product.description|default:"—"|truncatechars:160 }}</dd><dt>Story</dt><dd>{{ product.story|default:"—"|truncatechars:160 }}</dd>
+      <dt>Claims</dt><dd>{{ product.claims|join:", "|default:"None" }}</dd><dt>Licence</dt><dd>{{ product.regulatory_details|default:"—"|truncatechars:120 }}</dd></dl></section>
+</div>
+
+<section class="gf-card gf-card--flush" style="margin-top:16px;"><div class="gf-card-head"><h2>Variants and stock</h2><a class="gf-row-link" href="{% url 'product_step' product.pk 3 %}">Edit</a></div>
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Variants</caption>
+    <thead><tr><th scope="col">Pack</th><th scope="col">SKU</th><th scope="col" class="gf-table-num">Price</th><th scope="col" class="gf-table-num">In stock</th></tr></thead>
+    <tbody>{% for item in variants %}<tr><td>{{ item.variant.label }}</td><td class="gf-mono">{{ item.variant.sku }}</td><td class="gf-table-num">{{ item.variant.price_paise|money }}</td><td class="gf-table-num">{{ item.stock }}</td></tr>
+    {% empty %}<tr><td colspan="4" class="gf-muted">No variants yet.</td></tr>{% endfor %}</tbody></table></div></section>
+
+<section class="gf-card" style="margin-top:16px;"><div class="gf-card-head"><h2>Photos</h2><a class="gf-row-link" href="{% url 'product_step' product.pk 4 %}">Edit</a></div>
+  {% if images %}<ul class="pw-photos pw-photos--small">{% for image in images %}<li class="pw-photo{% if image.is_primary %} is-main{% endif %}"><img src="{{ image.file.url }}" alt="{{ image.alt_text }}">{% if image.is_primary %}<p><span class="gf-chip gf-chip--lime">Main</span></p>{% endif %}</li>{% endfor %}</ul>
+  {% else %}<p class="gf-muted">No photos yet.</p>{% endif %}</section>
+
+<div class="pw-nav pw-nav--page">
+  <a class="gf-btn gf-btn--ghost" href="{% url 'product_step' product.pk 4 %}">&larr; Back</a>
+  {% if resubmits %}<a class="gf-btn gf-btn--lime" href="{% url 'product_detail' product.pk %}">Done</a>
+  {% elif can_submit %}
+    <form method="post" action="{% url 'product_submit' product.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--lime" type="submit"{% if not ready %} disabled{% endif %}>Submit for review &rarr;</button></form>
+  {% endif %}
+</div>
+{% endblock %}

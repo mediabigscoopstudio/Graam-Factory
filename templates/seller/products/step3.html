@@ -1,0 +1,38 @@
+{% extends "seller/products/wizard_base.html" %}
+{% load gf_ui %}
+{% block step_body %}
+{% if not has_pickup %}<p class="pw-banner">Add your pick-up address in <a href="{% url 'onboarding' %}">your profile</a> before entering stock.</p>{% endif %}
+<section class="gf-card gf-card--flush">
+  <div class="gf-card-head"><h2>Your variants</h2><span class="gf-card-subtitle">A variant is one pack size or version, for example 250 g or 500 g.</span></div>
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Variants</caption>
+    <thead><tr><th scope="col">Pack</th><th scope="col">SKU</th><th scope="col" class="gf-table-num">Price</th><th scope="col" class="gf-table-num">MRP</th><th scope="col" class="gf-table-num">In stock</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead>
+    <tbody>{% for item in variants %}<tr><td>{{ item.variant.label }}</td><td class="gf-mono">{{ item.variant.sku }}</td>
+      <td class="gf-table-num">{{ item.variant.price_paise|money }}</td><td class="gf-table-num">{{ item.variant.mrp_paise|money }}</td><td class="gf-table-num">{{ item.stock }}</td>
+      <td><button type="button" class="gf-btn gf-btn--small gf-btn--ghost" data-gf-dialog="dlg-variant-{{ item.variant.pk }}">Edit</button></td></tr>
+    {% empty %}<tr><td colspan="6" class="gf-muted">No variants yet. Fill in the form below to add the first one.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+<form class="gf-card" method="post" action="{% url 'variant_save' product.pk %}" style="margin-top:16px;" novalidate>{% csrf_token %}
+  <h2>{% if variants %}Add another variant{% else %}Add your first variant{% endif %}</h2>
+  {% if new_variant_form.non_field_errors %}<ul class="gf-errorlist">{% for e in new_variant_form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% include "seller/products/_variant_fields.html" with form=new_variant_form %}
+  <div class="pw-nav"><button class="gf-btn gf-btn--lime" type="submit">Save this variant</button></div>
+</form>
+
+<div class="pw-nav pw-nav--page">
+  <a class="gf-btn gf-btn--ghost" href="{% url 'product_step' product.pk 2 %}">&larr; Back</a>
+  {% if can_continue %}<a class="gf-btn gf-btn--lime" href="{% url 'product_step' product.pk 4 %}">Continue to photos &rarr;</a>
+  {% else %}<button class="gf-btn gf-btn--lime" type="button" disabled>Add a variant to continue</button>{% endif %}
+</div>
+{% endblock %}
+{% block dialogs %}
+{% for item in variants %}
+<dialog id="dlg-variant-{{ item.variant.pk }}" class="gf-dialog" aria-labelledby="dlg-variant-{{ item.variant.pk }}-t">
+  <form method="post" action="{% url 'variant_save' product.pk %}" class="gf-dialog-body" novalidate>{% csrf_token %}
+    <h2 id="dlg-variant-{{ item.variant.pk }}-t">Edit {{ item.variant.label }}</h2>
+    {% include "seller/products/_variant_fields.html" with form=item.form %}
+    <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" class="gf-btn gf-btn--lime">Save</button></div>
+  </form>
+</dialog>
+{% endfor %}
+{% endblock %}

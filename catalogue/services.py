@@ -222,24 +222,32 @@ def create_product(seller, category, *, actor, request=None, **fields):
         return product
 
 
-def _assert_ready_to_submit(product):
+def submit_problems(product):
+    """What is still missing before this product can be sent for review, as [(key, message)].
+
+    Keys: documents, claims, licence, variants, images. The seller's review page links each one to the right step."""
     problems = []
     missing = missing_documents(product.seller, product.category)
     if missing:
         names = ', '.join(req.document_type.code for req in missing)
-        problems.append(f'Missing required documents: {names}.')
+        problems.append(('documents', f'Missing required documents: {names}.'))
     bad_claims = missing_claim_documents(product.seller, product.claims)
     if bad_claims:
-        problems.append(f'Claims without a valid supporting document: {", ".join(bad_claims)}.')
+        problems.append(('claims', f'Claims without a valid supporting document: {", ".join(bad_claims)}.'))
     if is_regulated(product) and not (product.regulatory_details or '').strip():
-        problems.append('Add the licence or label details. This product is in a regulated category or makes claims.')
+        problems.append(('licence', 'Add the licence or label details. This product is in a regulated category or makes claims.'))
     if not product.variants.exists():
-        problems.append('Add at least one variant.')
+        problems.append(('variants', 'Add at least one variant.'))
     images = product.images.all()
     if not images.exists():
-        problems.append('Add at least one image.')
+        problems.append(('images', 'Add at least one image.'))
     elif images.filter(is_primary=True).count() != 1:
-        problems.append('Mark exactly one image as primary.')
+        problems.append(('images', 'Mark exactly one image as primary.'))
+    return problems
+
+
+def _assert_ready_to_submit(product):
+    problems = [message for _key, message in submit_problems(product)]
     if problems:
         raise ValidationError(problems)
 
