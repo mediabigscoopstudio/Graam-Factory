@@ -717,8 +717,24 @@ class ProductWizardTests(SellerScreenBase):
         self.post(f'/products/{product.pk}/images/add/', {'file': photo(), 'alt_text': 'Front'})
         page = self.get(f'/products/{product.pk}/step/5/')                  # no FSSAI licence is on file for Food
         self.assertContains(page, 'A few things are still missing')
-        self.assertContains(page, 'FSSAI_LICENCE')
+        self.assertContains(page, 'not uploaded yet')
         self.assertContains(page, 'disabled')                                # the submit button stays off
+
+    def test_an_uploaded_document_that_is_not_yet_approved_says_it_is_waiting_for_the_team(self):
+        product = self.start()
+        self.post(f'/products/{product.pk}/step/2/', DETAILS)
+        self.post(f'/products/{product.pk}/variants/save/', VARIANT)
+        self.post(f'/products/{product.pk}/images/add/', {'file': photo(), 'alt_text': 'Front'})
+        row = next(r for r in services.document_checklist(self.profile) if r['document_type'].code == 'FSSAI_LICENCE')
+        self.post('/onboarding/documents/upload/', {
+            'row': row['key'], 'expires_on': FUTURE.isoformat(), 'file': upload('l.pdf', PDF_BYTES, 'application/pdf')})
+        page = self.get(f'/products/{product.pk}/step/5/')
+        self.assertContains(page, 'waiting for the Graam Factory team to approve it')
+        self.assertNotContains(page, 'not uploaded yet')
+        document = SellerDocument.objects.get(seller=self.profile, document_type=self.fssai)
+        from seller.services import review_document
+        review_document(document, actor=self.master, decision=SellerDocument.APPROVED)
+        self.assertContains(self.get(f'/products/{product.pk}/step/5/'), 'Everything is ready')       # approved: the button opens
 
     def test_a_step_that_became_incomplete_sends_the_draft_back_to_it(self):
         product = self.start()

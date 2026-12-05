@@ -92,6 +92,28 @@ def _has_current_approved_document(seller, document_type, seller_category=None):
     return documents.exists()
 
 
+def document_state(seller, document_type, seller_category=None):
+    """Why a required document does not count yet: 'none', 'waiting' (uploaded, not approved), 'rejected' or 'expired'."""
+    _SellerCategory, SellerDocument = _seller_models()
+    documents = SellerDocument.objects.filter(seller=seller, document_type=document_type, is_current=True)
+    if seller_category is not None:
+        documents = documents.filter(Q(seller_category=seller_category) | Q(seller_category__isnull=True))
+    else:
+        documents = documents.filter(seller_category__isnull=True)
+    document = documents.order_by('-uploaded_at', '-pk').first()
+    if document is None:
+        return 'none'
+    return {'UPLOADED': 'waiting', 'UNDER_REVIEW': 'waiting', 'REJECTED': 'rejected'}.get(document.status, 'expired')
+
+
+DOCUMENT_STATE_TEXT = {
+    'none': 'not uploaded yet.',
+    'waiting': 'uploaded. It is waiting for the Graam Factory team to approve it.',
+    'rejected': 'the team turned it down. Upload it again.',
+    'expired': 'it has expired. Upload a new one.',
+}
+
+
 def missing_documents(seller, category):
     """Mandatory category requirements (after applies_when) with no qualifying document."""
     SellerCategory, _SellerDocument = _seller_models()
@@ -227,10 +249,10 @@ def submit_problems(product):
 
     Keys: documents, claims, licence, variants, images. The seller's review page links each one to the right step."""
     problems = []
-    missing = missing_documents(product.seller, product.category)
-    if missing:
-        names = ', '.join(req.document_type.code for req in missing)
-        problems.append(('documents', f'Missing required documents: {names}.'))
+    seller_category = _seller_models()[0].objects.filter(seller=product.seller, category=product.category).first()
+    for requirement in missing_documents(product.seller, product.category):
+        state = document_state(product.seller, requirement.document_type, seller_category)
+        problems.append(('documents', f'{requirement.document_type.label}: {DOCUMENT_STATE_TEXT[state]}'))
     bad_claims = missing_claim_documents(product.seller, product.claims)
     if bad_claims:
         problems.append(('claims', f'Claims without a valid supporting document: {", ".join(bad_claims)}.'))
