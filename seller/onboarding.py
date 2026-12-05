@@ -59,11 +59,13 @@ def _guard(request, step):
     return None
 
 
-def _after_edit(request, step_name):
+def _after_edit(request, step_name, approved_to='dashboard'):
     """Where to go after saving: back to the update page when the team asked for changes, else the next step."""
     status = request.seller.approval_status
     if status == SellerProfile.APPROVAL_NEEDS_INFO:
         return _go('update_info')
+    if status == SellerProfile.APPROVAL_APPROVED:
+        return _go(approved_to)
     if status != SellerProfile.APPROVAL_DRAFT:
         return _go('dashboard')
     return _go(step_name)
@@ -134,7 +136,7 @@ def category_apply_view(request):
             messages.success(request, 'Category added.')
         except (ValidationError, PermissionDenied) as error:
             messages.error(request, _text(error))
-    return _after_edit(request, 'onboarding_categories')
+    return _after_edit(request, 'onboarding_categories', approved_to='seller_documents')
 
 
 # --- 3. documents --------------------------------------------------------------------------------------------
@@ -166,7 +168,7 @@ def document_upload_view(request):
             messages.success(request, f'{row["document_type"].label} uploaded.')
         except (ValidationError, PermissionDenied) as error:
             messages.error(request, _text(error))
-    return _after_edit(request, 'onboarding_documents')
+    return _after_edit(request, 'onboarding_documents', approved_to='seller_documents')
 
 
 # --- 4. confirmation and 5. email code -----------------------------------------------------------------------
@@ -324,3 +326,19 @@ def welcome_view(request):
 def welcome_start_view(request):
     request.session.pop(WELCOME_KEY, None)
     return _go('dashboard')
+
+
+# --- documents for a seller who is already approved ---------------------------------------------------------
+
+@seller_required
+def seller_documents_view(request):
+    """Upload or replace documents, and apply for another category, after approval. New categories bring new documents."""
+    seller = request.seller
+    if seller.approval_status != SellerProfile.APPROVAL_APPROVED:
+        return _go('dashboard')
+    rows = services.document_checklist(seller)
+    return render(request, 'seller/documents.html', {
+        'page_title': 'Documents', 'active_nav': 'documents', 'seller': seller, 'rows': rows,
+        'applications': SellerCategory.objects.filter(seller=seller).select_related('category').order_by('pk'),
+        'apply_form': ApplyCategoryForm(available=selectors.open_categories(seller)),
+        'waiting': [r for r in rows if r['document'] is None or r['document'].status != 'APPROVED']})

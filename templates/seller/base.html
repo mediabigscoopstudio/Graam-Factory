@@ -23,6 +23,7 @@
         {% if seller_locked %}
         <li><span class="gf-nav-locked" aria-disabled="true" title="Opens when your account is approved">Products</span></li>
         {% else %}
+        <li><a class="gf-nav-link" href="{% url 'seller_documents' %}"{% if active_nav == 'documents' %} aria-current="page"{% endif %}>Documents</a></li>
         <li><a class="gf-nav-link" href="{% url 'products_list' %}"{% if active_nav == 'products' %} aria-current="page"{% endif %}>Products</a></li>
         {% endif %}
       </ul>

@@ -728,6 +728,27 @@ class ProductWizardTests(SellerScreenBase):
         Product.objects.filter(pk=product.pk).update(regulatory_details='')
         self.assertTrue(self.get(f'/products/{product.pk}/step/5/').url.endswith('/step/2/'))
 
+    def test_an_approved_seller_can_upload_the_missing_documents_from_the_documents_page(self):
+        product = self.start()
+        self.post(f'/products/{product.pk}/step/2/', DETAILS)
+        self.post(f'/products/{product.pk}/variants/save/', VARIANT)
+        self.post(f'/products/{product.pk}/images/add/', {'file': photo(), 'alt_text': 'Front'})
+        review = self.get(f'/products/{product.pk}/step/5/')
+        self.assertContains(review, 'Upload documents')                   # the link that was missing
+        self.assertContains(review, '/documents/')
+        page = self.get('/documents/')
+        self.assertContains(page, 'Not uploaded')
+        row = next(r for r in services.document_checklist(self.profile) if r['document_type'].code == 'FSSAI_LICENCE')
+        self.assertContains(page, row['document_type'].label)
+        response = self.post('/onboarding/documents/upload/', {
+            'row': row['key'], 'expires_on': FUTURE.isoformat(), 'file': upload('l.pdf', PDF_BYTES, 'application/pdf')})
+        self.assertEqual(response.redirect_chain[-1][0], '/documents/')    # back on the same page, not the dashboard
+        self.assertTrue(SellerDocument.objects.filter(seller=self.profile, document_type=self.fssai).exists())
+
+    def test_the_documents_page_is_closed_to_a_seller_who_is_not_approved(self):
+        SellerProfile.objects.filter(pk=self.profile.pk).update(approval_status=SellerProfile.APPROVAL_UNDER_REVIEW)
+        self.assertTrue(self.get('/documents/').url.endswith('/dashboard/'))
+
     def test_every_step_page_for_an_editable_product_opens_and_saves_a_change(self):
         product = self.draft()
         make_variant(product)
@@ -915,7 +936,7 @@ class AccessMatrixTests(SellerScreenBase):
             ('GET', '/update/'), ('POST', '/update/send/'),
             ('POST', '/onboarding/categories/apply/'), ('POST', f'/onboarding/categories/{self.application.pk}/submit/'),
             ('POST', '/onboarding/documents/upload/'),
-            ('POST', '/onboarding/reopen/'), ('GET', '/notifications/'), ('GET', '/products/'), ('GET', '/products/new/'),
+            ('POST', '/onboarding/reopen/'), ('GET', '/notifications/'), ('GET', '/documents/'), ('GET', '/products/'), ('GET', '/products/new/'),
             ('GET', f'/products/{p}/'), ('GET', f'/products/{p}/step/1/'), ('POST', f'/products/{p}/step/1/'),
             ('POST', f'/products/{p}/variants/save/'),
             ('POST', f'/products/{p}/images/add/'), ('POST', f'/products/{p}/images/{i}/primary/'),
@@ -930,7 +951,7 @@ class AccessMatrixTests(SellerScreenBase):
         self.assertEqual(names, {
             'dashboard', 'onboarding', 'onboarding_profile', 'onboarding_categories', 'onboarding_documents',
             'onboarding_confirm', 'onboarding_verify', 'onboarding_resend', 'onboarding_welcome', 'onboarding_start', 'update_info', 'update_send',
-            'category_apply', 'category_submit', 'document_upload', 'reopen', 'notifications', 'products_list', 'product_create', 'product_detail', 'product_step',
+            'category_apply', 'category_submit', 'document_upload', 'seller_documents', 'reopen', 'notifications', 'products_list', 'product_create', 'product_detail', 'product_step',
             'variant_save', 'image_add', 'image_primary', 'image_remove', 'product_submit', 'product_publish'})
         self.assertEqual(len({path for _, path in self.urls}), len(names))      # a path may be listed for GET and POST
 

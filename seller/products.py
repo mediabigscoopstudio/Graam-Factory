@@ -99,6 +99,7 @@ def _variant_rows(product):
 
 
 REVIEW_STEP_FOR = {'licence': 2, 'variants': 3, 'images': 4}
+REVIEW_DOCS = {'documents', 'claims'}           # fixed on the Documents page, not in a product step
 
 
 def _render_step(request, product, step, *, status=200, **extra):
@@ -128,7 +129,9 @@ def _render_step(request, product, step, *, status=200, **extra):
     if product and step == 5:
         problems = catalogue.submit_problems(product)
         context.update(
-            problems=[{'message': m, 'step': REVIEW_STEP_FOR.get(k)} for k, m in problems], ready=not problems,
+            problems=[{'message': m, 'url': reverse('seller_documents') if k in REVIEW_DOCS
+                       else (_step_url(product, REVIEW_STEP_FOR[k]) if k in REVIEW_STEP_FOR else '')} for k, m in problems],
+            ready=not problems,
             variants=_variant_rows(product), images=product.images.order_by('sort_order', 'pk'),
             regulated=catalogue.is_regulated(product), can_submit=product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES))
     context.update(extra)

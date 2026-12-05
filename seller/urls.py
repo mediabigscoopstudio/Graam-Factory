@@ -30,6 +30,7 @@ urlpatterns = [
     path('onboarding/reopen/', onboarding.reopen_view, name='reopen'),
     path('update/', onboarding.update_info_view, name='update_info'),
     path('update/send/', onboarding.resubmit_view, name='update_send'),
+    path('documents/', onboarding.seller_documents_view, name='seller_documents'),
     path('products/', products.product_list_view, name='products_list'),
     path('products/new/', products.product_create_view, name='product_create'),
     path('products/<int:pk>/', products.product_detail_view, name='product_detail'),

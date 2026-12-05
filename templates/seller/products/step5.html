@@ -3,7 +3,7 @@
 {% block step_body %}
 <section class="gf-card" aria-labelledby="chk">
   <div class="gf-card-head"><h2 id="chk">{% if ready %}Everything is ready{% else %}A few things are still missing{% endif %}</h2></div>
-  {% if problems %}<ul class="pw-checks">{% for p in problems %}<li><span class="gf-chip gf-chip--pink">Missing</span> {{ p.message }}{% if p.step %} <a class="gf-row-link" href="{% url 'product_step' product.pk p.step %}">Fix it</a>{% endif %}</li>{% endfor %}</ul>
+  {% if problems %}<ul class="pw-checks">{% for p in problems %}<li><span class="gf-chip gf-chip--pink">Missing</span> {{ p.message }}{% if p.url %} <a class="gf-row-link" href="{{ p.url }}">{% if '/documents/' in p.url %}Upload documents{% else %}Fix it{% endif %}</a>{% endif %}</li>{% endfor %}</ul>
   {% else %}<p>All the details, at least one variant and your photos are in place.</p>{% endif %}
 </section>
 

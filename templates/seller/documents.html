@@ -1,0 +1,42 @@
+{% extends "seller/base.html" %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Seller" title="Documents" subtitle="Upload what each category needs. The Graam Factory team checks every file, and a product can be submitted once the documents it needs are approved." %}
+
+{% if waiting %}<p class="pw-banner">{{ waiting|length }} document{{ waiting|length|pluralize }} still to upload or waiting for the team's check. Products in these categories cannot be submitted until they are approved.</p>{% endif %}
+
+<section class="gf-card gf-card--flush" aria-labelledby="dc-h">
+  <div class="gf-card-head"><h2 id="dc-h">Your documents</h2><span class="gf-card-subtitle">PDF, JPEG or PNG. Uploading again replaces the file and sends it for checking again.</span></div>
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Documents</caption>
+    <thead><tr><th scope="col">Document</th><th scope="col">For</th><th scope="col">Status</th><th scope="col">Note from the team</th><th scope="col"><span class="sr-only">Upload</span></th></tr></thead>
+    <tbody>{% for row in rows %}<tr>
+      <td>{{ row.document_type.label }}</td><td>{{ row.category.name|default:"Everything you sell" }}</td>
+      <td>{% if row.document %}{% include "ui/status_chip.html" with status=row.document.status label=row.document.get_status_display %}{% else %}<span class="gf-chip gf-chip--pink">Not uploaded</span>{% endif %}</td>
+      <td>{{ row.document.reject_reason|default:"—" }}</td>
+      <td><button type="button" class="gf-btn gf-btn--small {% if row.document %}gf-btn--ghost{% else %}gf-btn--lime{% endif %}" data-gf-dialog="dlg-doc-{{ row.key }}">{% if row.document %}Replace{% else %}Upload{% endif %}</button></td></tr>
+    {% empty %}<tr><td colspan="5" class="gf-muted">No documents are needed right now.</td></tr>{% endfor %}</tbody></table></div>
+</section>
+
+<section class="gf-card" style="margin-top:16px;" aria-labelledby="cat-h">
+  <div class="gf-card-head"><h2 id="cat-h">Categories</h2></div>
+  <ul class="gf-action-stack">{% for a in applications %}<li><strong>{{ a.category.name }}</strong> {% include "ui/status_chip.html" with status=a.status label=a.get_status_display %}</li>{% empty %}<li class="gf-muted">No categories yet.</li>{% endfor %}</ul>
+  <form method="post" action="{% url 'category_apply' %}" style="margin-top:12px;">{% csrf_token %}
+    {% include "ui/form_field.html" with field=apply_form.category %}
+    <button class="gf-btn gf-btn--ghost" type="submit">Apply for this category</button>
+  </form>
+  <p class="gf-muted">A new category may ask for more documents. They appear in the list above.</p>
+</section>
+{% endblock %}
+
+{% block dialogs %}
+{% for row in rows %}
+<dialog id="dlg-doc-{{ row.key }}" class="gf-dialog" aria-labelledby="dlg-doc-{{ row.key }}-t">
+  <form method="post" action="{% url 'document_upload' %}" enctype="multipart/form-data" class="gf-dialog-body">{% csrf_token %}
+    <h2 id="dlg-doc-{{ row.key }}-t">{{ row.document_type.label }}</h2>
+    <input type="hidden" name="row" value="{{ row.key }}">
+    <label class="gf-field" for="dfile-{{ row.key }}"><span>File (PDF, JPEG or PNG)</span><input class="gf-input" id="dfile-{{ row.key }}" type="file" name="file" accept=".pdf,.jpg,.jpeg,.png" required></label>
+    {% if row.document_type.has_expiry %}<label class="gf-field" for="dexp-{{ row.key }}"><span>Expires on (required)</span><input class="gf-input" id="dexp-{{ row.key }}" type="date" name="expires_on" required></label>{% endif %}
+    <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" class="gf-btn gf-btn--lime">Upload</button></div>
+  </form>
+</dialog>
+{% endfor %}
+{% endblock %}
