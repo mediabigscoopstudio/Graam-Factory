@@ -1,17 +1,54 @@
 {% extends "seller/base.html" %}
 {% load gf_ui %}
 {% block content %}
-{% include "ui/page_header.html" with eyebrow="Seller" title="Products" subtitle="Add products, send them for review, and publish them once they are approved." %}
+{% include "ui/page_header.html" with eyebrow="Seller" title="Products" subtitle="Your variants and stock, and everything you can do with each product, in one place." %}
 <p><a class="gf-btn gf-btn--lime" href="{% url 'product_create' %}">Add a product</a></p>
+
 <div class="gf-card gf-card--flush">
-  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Your products</caption>
-    <thead><tr><th scope="col">Product</th><th scope="col">Category</th><th scope="col">Status</th><th scope="col">Note from the team</th><th scope="col"><span class="sr-only">Action</span></th></tr></thead>
-    <tbody>{% for product in products %}<tr>
-      <td><a class="gf-row-link" href="{% url 'product_detail' product.pk %}">{{ product.title }}</a></td>
-      <td>{{ product.category.name }}</td>
-      <td>{% include "ui/status_chip.html" with status=product.status label=product.get_status_display %}</td>
-      <td>{% if product.status == "NEEDS_CHANGES" or product.status == "REJECTED" %}{{ product.rejection_reason|truncatechars:90 }}{% else %}—{% endif %}</td>
-      <td>{% if product.next_step %}<a class="gf-btn gf-btn--small gf-btn--lime" href="{% url 'product_step' product.pk product.next_step %}">Continue</a>{% endif %}</td></tr>
-    {% empty %}<tr><td colspan="5">{% include "ui/empty_state.html" with title="No products yet" body="Add your first product." %}</td></tr>{% endfor %}</tbody></table></div>
+  <div class="gf-table-wrap"><table class="gf-table pl-table"><caption class="sr-only">Your products</caption>
+    <thead><tr><th scope="col">Product</th><th scope="col">Status</th><th scope="col">Variants and stock</th><th scope="col">Actions</th></tr></thead>
+    <tbody>{% for row in rows %}{% with product=row.product %}<tr>
+      <td>
+        <div class="pl-product">
+          {% if row.photo %}<img class="pl-thumb" src="{{ row.photo.file.url }}" alt="{{ row.photo.alt_text }}">{% else %}<span class="pl-thumb pl-thumb--none" aria-hidden="true"></span>{% endif %}
+          <span><a class="gf-row-link" href="{% url 'product_detail' product.pk %}"><strong>{{ product.title }}</strong></a><br><span class="gf-muted">{{ product.category.name }}</span></span>
+        </div>
+      </td>
+      <td>{% include "ui/status_chip.html" with status=product.status label=product.get_status_display %}
+        {% if product.status == "NEEDS_CHANGES" or product.status == "REJECTED" %}<p class="pl-note">{{ product.rejection_reason|truncatechars:90 }}</p>{% endif %}
+        {% if row.team_stopped %}<p class="pl-note">Stopped by the Graam Factory team.{% if product.rejection_reason %} {{ product.rejection_reason|truncatechars:90 }}{% endif %}</p>{% endif %}
+        {% if row.can_enable %}<p class="pl-note">You switched this off.</p>{% endif %}</td>
+      <td>
+        {% if row.variants %}<ul class="pl-variants">
+          {% for item in row.variants %}<li>
+            <span class="pl-pack">{{ item.variant.label }}</span>
+            <span class="gf-muted">{{ item.variant.price_paise|money }}</span>
+            <form class="pl-stock" method="post" action="{% url 'stock_update' product.pk item.variant.pk %}">{% csrf_token %}
+              <input class="gf-input" type="number" min="0" inputmode="numeric" name="stock" value="{{ item.stock }}" aria-label="Units in stock for {{ item.variant.label }}">
+              <button class="gf-btn gf-btn--small gf-btn--ghost" type="submit">Save</button>
+            </form>
+            {% if item.stock == 0 %}<span class="gf-chip gf-chip--pink">Out of stock</span>{% elif item.stock <= low_stock %}<span class="gf-chip gf-chip--cream">Low</span>{% endif %}
+          </li>{% endfor %}</ul>
+        {% else %}<span class="gf-muted">No variants yet.</span>{% endif %}
+      </td>
+      <td>
+        <div class="pl-actions">
+          {% if row.next_step %}<a class="gf-btn gf-btn--small gf-btn--lime" href="{% url 'product_step' product.pk row.next_step %}">Continue</a>
+          {% elif row.editable %}<a class="gf-btn gf-btn--small gf-btn--lime" href="{% url 'product_step' product.pk 1 %}">Edit</a>{% endif %}
+          <a class="gf-btn gf-btn--small gf-btn--ghost" href="{% url 'product_detail' product.pk %}">View</a>
+          {% if row.can_publish and seller_approved %}<form class="gf-form-inline" method="post" action="{% url 'product_publish' product.pk %}">{% csrf_token %}<input type="hidden" name="from" value="list"><button class="gf-btn gf-btn--small gf-btn--lime" type="submit">Publish</button></form>{% endif %}
+          {% if row.can_disable %}<button type="button" class="gf-btn gf-btn--small gf-btn--ink" data-gf-dialog="dlg-off-{{ product.pk }}">Disable</button>{% endif %}
+          {% if row.can_enable %}<form class="gf-form-inline" method="post" action="{% url 'product_enable' product.pk %}">{% csrf_token %}<input type="hidden" name="from" value="list"><button class="gf-btn gf-btn--small gf-btn--lime" type="submit">Enable</button></form>{% endif %}
+        </div>
+      </td></tr>{% endwith %}
+    {% empty %}<tr><td colspan="4">{% include "ui/empty_state.html" with title="No products yet" body="Add your first product." %}</td></tr>{% endfor %}</tbody></table></div>
 </div>
+{% endblock %}
+
+{% block dialogs %}
+{% for row in rows %}{% if row.can_disable %}{% with pid=row.product.pk|stringformat:"s" %}
+<form id="off-{{ pid }}" method="post" action="{% url 'product_disable' row.product.pk %}">{% csrf_token %}<input type="hidden" name="from" value="list"></form>
+{% with dialog_id="dlg-off-"|add:pid form_id="off-"|add:pid %}
+{% include "ui/confirm_dialog.html" with id=dialog_id title="Switch this product off?" body="Shoppers will stop seeing it straight away. You can switch it on again whenever you like." confirm_label="Yes, disable it" form=form_id tone="ink" %}
+{% endwith %}{% endwith %}{% endif %}{% endfor %}
 {% endblock %}

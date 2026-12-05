@@ -54,7 +54,10 @@
         <form method="post" action="{% url 'product_publish' product.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--lime" type="submit">Publish</button></form>
         {% else %}<p>Approved, but you cannot publish until your seller account is approved. <a class="gf-row-link" href="{% url 'onboarding' %}">See where you stand</a>.</p>
         <button class="gf-btn gf-btn--lime" type="button" disabled>Publish</button>{% endif %}
-      {% elif product.status == "LIVE" %}<p>Live. Changing its details sends it back for review.</p>
+      {% elif product.status == "LIVE" %}<p>Live. Changing its details sends it back for review. You can switch it off at any time.</p>
+        <form method="post" action="{% url 'product_disable' product.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--ink" type="submit">Disable this product</button></form>
+      {% elif product.status == "PAUSED" and can_enable %}<p>You switched this product off, so shoppers cannot see it. Switch it on to sell again.</p>
+        <form method="post" action="{% url 'product_enable' product.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--lime" type="submit">Enable this product</button></form>
       {% elif product.status == "PAUSED" %}<p>Stopped by the team. {% if product.rejection_reason %}{{ product.rejection_reason }}{% endif %} Fix what they asked, then edit it to send it for review again.</p>
       {% elif product.status == "REJECTED" %}<p>Rejected. It cannot be published.</p>{% endif %}
     </section>

@@ -138,13 +138,36 @@ def _render_step(request, product, step, *, status=200, **extra):
     return render(request, f'seller/products/step{step}.html', context, status=status)
 
 
+LOW_STOCK = 5
+
+
+def _list_rows(seller):
+    """One row per product with its variants and stock, and the actions the seller may take, in a few queries."""
+    products = list(selectors.seller_products(seller).prefetch_related('variants', 'images'))
+    stock = {}
+    for s in Stock.objects.filter(variant__product__in=products):
+        stock[s.variant_id] = stock.get(s.variant_id, 0) + s.quantity_on_hand
+    rows = []
+    for product in products:
+        variants = [{'variant': v, 'stock': stock.get(v.pk, 0)} for v in sorted(product.variants.all(), key=lambda v: v.pk)]
+        paused = product.status == c.PRODUCT_PAUSED
+        mine = paused and catalogue.paused_by_seller(product)
+        draft = product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES)
+        rows.append({
+            'product': product, 'variants': variants, 'total_stock': sum(v['stock'] for v in variants),
+            'photo': next((i for i in product.images.all() if i.is_primary), None) or next(iter(product.images.all()), None),
+            'editable': _is_editable(product), 'next_step': _furthest(product) if draft else None,
+            'can_disable': product.status == c.PRODUCT_LIVE, 'can_enable': mine, 'team_stopped': paused and not mine,
+            'can_publish': product.status == c.PRODUCT_APPROVED,
+        })
+    return rows
+
+
 @seller_required
 def product_list_view(request):
-    products = list(selectors.seller_products(request.seller))
-    for product in products:
-        product.next_step = _furthest(product) if product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES) else None
     return render(request, 'seller/products/list.html', {
-        'page_title': 'Products', 'active_nav': 'products', 'products': products})
+        'page_title': 'Products', 'active_nav': 'products', 'rows': _list_rows(request.seller),
+        'seller_approved': request.seller.approval_status == SellerProfile.APPROVAL_APPROVED, 'low_stock': LOW_STOCK})
 
 
 @seller_required
@@ -228,6 +251,9 @@ def _context(request, product):
         'can_submit': product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES),
         'continue_step': _furthest(product) if product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES) else 1,
         'can_publish': product.status == c.PRODUCT_APPROVED,
+        'can_disable': product.status == c.PRODUCT_LIVE,
+        'can_enable': product.status == c.PRODUCT_PAUSED and catalogue.paused_by_seller(product),
+        'team_stopped': product.status == c.PRODUCT_PAUSED and not catalogue.paused_by_seller(product),
         'seller_approved': seller.approval_status == SellerProfile.APPROVAL_APPROVED,
         'has_pickup': seller.ship_from_addresses.filter(is_default=True, is_active=True).exists(),
         'timeline': AuditLog.objects.filter(target_app_label='catalogue', target_model='product',
@@ -301,3 +327,49 @@ def product_publish_view(request, pk):
     product = _own_product(request, pk)
     return _run(request, product, lambda: catalogue.publish_product(product, actor=request.user, request=request),
                 'Published. Your product is live.')
+
+
+def _back_to_list_or_detail(request, product):
+    return redirect(reverse('products_list')) if request.POST.get('from') == 'list' else _detail(product)
+
+
+@require_POST
+@seller_required
+def product_disable_view(request, pk):
+    product = _own_product(request, pk)
+    try:
+        catalogue.disable_product(product, actor=request.user, request=request)
+        messages.success(request, f'"{product.title}" is switched off. Shoppers no longer see it.')
+    except (ValidationError, PermissionDenied) as error:
+        messages.error(request, _text(error))
+    return _back_to_list_or_detail(request, product)
+
+
+@require_POST
+@seller_required
+def product_enable_view(request, pk):
+    product = _own_product(request, pk)
+    try:
+        catalogue.enable_product(product, actor=request.user, request=request)
+        messages.success(request, f'"{product.title}" is switched on. Shoppers can see it again.')
+    except (ValidationError, PermissionDenied) as error:
+        messages.error(request, _text(error))
+    return _back_to_list_or_detail(request, product)
+
+
+@require_POST
+@seller_required
+def stock_update_view(request, pk, variant_pk):
+    """Change the units on the shelf for one variant, straight from the list. Stock is not content, so it never resubmits."""
+    product = _own_product(request, pk)
+    variant = get_object_or_404(ProductVariant, pk=variant_pk, product=product)
+    raw = (request.POST.get('stock') or '').strip()
+    if not raw.isdigit():
+        messages.error(request, 'Enter the number of units in stock, 0 or more.')
+        return redirect(reverse('products_list'))
+    try:
+        services.set_variant_stock(variant, actor=request.user, quantity=int(raw), request=request)
+        messages.success(request, f'Stock for {product.title} ({variant.label}) is now {int(raw)}.')
+    except (ValidationError, PermissionDenied) as error:
+        messages.error(request, _text(error))
+    return redirect(reverse('products_list'))

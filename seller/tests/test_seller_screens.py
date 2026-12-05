@@ -801,6 +801,104 @@ class ProductWizardTests(SellerScreenBase):
         self.assertEqual(self.get(f'/products/{product.pk}/step/9/').status_code, 404)
 
 
+class ProductListTests(SellerScreenBase):
+    """The Products page: variants and stock at a glance, quick stock changes, edit, and switching products on and off."""
+
+    def setUp(self):
+        super().setUp()
+        self.approve_seller()
+        self.application = self.apply_food()
+        make_seller_document(self.profile, self.fssai, seller_category=self.application, expires_on=FUTURE)
+        self.post('/onboarding/profile/', PROFILE)               # the pick-up address that stock is kept against
+        self.product = self.draft(title='Mango Pickle')
+        self.post(f'/products/{self.product.pk}/variants/save/', VARIANT)
+        self.variant = self.product.variants.get()
+        make_image(self.product, is_primary=True)
+
+    def go_live(self):
+        Product.objects.filter(pk=self.product.pk).update(status=c.PRODUCT_LIVE)
+
+    def test_the_list_shows_each_variant_with_its_price_and_stock_and_an_edit_button(self):
+        page = self.get('/products/')
+        self.assertContains(page, 'Mango Pickle')
+        self.assertContains(page, '250 g')
+        self.assertContains(page, 'value="40"')                                  # the stock, editable in place
+        self.assertContains(page, f'/products/{self.product.pk}/variants/{self.variant.pk}/stock/')
+        self.assertContains(page, 'Continue')                                    # a draft: pick up where you left off
+        Product.objects.filter(pk=self.product.pk).update(status=c.PRODUCT_APPROVED)
+        approved = self.get('/products/')
+        self.assertContains(approved, f'/products/{self.product.pk}/step/1/')
+        self.assertContains(approved, '>Edit<')
+        self.assertContains(approved, 'Publish')
+
+    def test_stock_can_be_changed_from_the_list_and_flags_low_and_empty(self):
+        self.post(f'/products/{self.product.pk}/variants/{self.variant.pk}/stock/', {'stock': '3'})
+        self.assertEqual(Stock.objects.get(variant=self.variant).quantity_on_hand, 3)
+        self.assertContains(self.get('/products/'), 'Low')
+        self.post(f'/products/{self.product.pk}/variants/{self.variant.pk}/stock/', {'stock': '0'})
+        self.assertContains(self.get('/products/'), 'Out of stock')
+
+    def test_a_bad_stock_number_is_refused_and_nothing_changes(self):
+        for bad in ('-4', 'abc', ''):
+            response = self.post(f'/products/{self.product.pk}/variants/{self.variant.pk}/stock/', {'stock': bad})
+            self.assertTrue(any('0 or more' in m for m in self.texts(response)), bad)
+        self.assertEqual(Stock.objects.get(variant=self.variant).quantity_on_hand, 40)
+
+    def test_changing_stock_does_not_send_a_live_product_back_for_review(self):
+        self.go_live()
+        self.post(f'/products/{self.product.pk}/variants/{self.variant.pk}/stock/', {'stock': '12'})
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.status, c.PRODUCT_LIVE)
+
+    def test_a_live_product_can_be_disabled_and_enabled_again_by_the_seller(self):
+        self.go_live()
+        page = self.get('/products/')
+        self.assertContains(page, 'Disable')
+        self.post(f'/products/{self.product.pk}/disable/', {'from': 'list'})
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.status, c.PRODUCT_PAUSED)
+        page = self.get('/products/')
+        self.assertContains(page, 'You switched this off')
+        self.assertContains(page, 'Enable')
+        self.post(f'/products/{self.product.pk}/enable/', {'from': 'list'})
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.status, c.PRODUCT_LIVE)
+        self.assertTrue(AuditLog.objects.filter(action='PRODUCT_STATUS_CHANGED', note='Switched off by the seller.').exists())
+
+    def test_a_product_the_team_stopped_cannot_be_switched_on_by_the_seller(self):
+        from catalogue.services import stop_product
+        self.go_live()
+        stop_product(self.product, actor=self.master, reason='The label does not list the ingredients.')
+        page = self.get('/products/')
+        self.assertContains(page, 'Stopped by the Graam Factory team')
+        self.assertNotContains(page, f'/products/{self.product.pk}/enable/')       # no button at all
+        response = self.post(f'/products/{self.product.pk}/enable/', {'from': 'list'})
+        self.assertTrue(any('only the team can turn it back on' in m for m in self.texts(response)))
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.status, c.PRODUCT_PAUSED)
+
+    def test_only_a_live_product_can_be_disabled(self):
+        response = self.post(f'/products/{self.product.pk}/disable/', {'from': 'list'})
+        self.assertTrue(any('Cannot move product' in m for m in self.texts(response)))
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.status, c.PRODUCT_DRAFT)
+
+    def test_the_overview_page_has_the_same_switch(self):
+        self.go_live()
+        self.assertContains(self.get(f'/products/{self.product.pk}/'), 'Disable this product')
+        self.post(f'/products/{self.product.pk}/disable/')
+        self.assertContains(self.get(f'/products/{self.product.pk}/'), 'Enable this product')
+
+    def test_enabling_is_refused_when_the_documents_are_no_longer_valid(self):
+        self.go_live()
+        self.post(f'/products/{self.product.pk}/disable/')
+        SellerDocument.objects.filter(seller=self.profile, document_type=self.fssai).update(status=SellerDocument.EXPIRED)
+        response = self.post(f'/products/{self.product.pk}/enable/')
+        self.assertTrue(any('Missing required documents' in m for m in self.texts(response)))
+        self.product.refresh_from_db()
+        self.assertEqual(self.product.status, c.PRODUCT_PAUSED)
+
+
 class ImageTests(SellerScreenBase):
     def setUp(self):
         super().setUp()
@@ -887,6 +985,7 @@ class IsolationTests(SellerScreenBase):
         self.theirs_profile = self.other_seller()
         self.theirs = make_product(self.theirs_profile, self.food, status=c.PRODUCT_DRAFT, title='Theirs', with_image=False)
         self.their_image = make_image(self.theirs, is_primary=True)
+        self.their_variant = make_variant(self.theirs)
         self.their_application = SellerCategory.objects.get(seller=self.theirs_profile)
 
     def test_the_list_shows_only_my_products(self):
@@ -901,7 +1000,9 @@ class IsolationTests(SellerScreenBase):
         for method, path in (('GET', f'/products/{p}/'), ('GET', f'/products/{p}/step/1/'), ('POST', f'/products/{p}/step/1/'),
                              ('POST', f'/products/{p}/variants/save/'), ('POST', f'/products/{p}/images/add/'),
                              ('POST', f'/products/{p}/images/{i}/primary/'), ('POST', f'/products/{p}/images/{i}/remove/'),
-                             ('POST', f'/products/{p}/submit/'), ('POST', f'/products/{p}/publish/')):
+                             ('POST', f'/products/{p}/submit/'), ('POST', f'/products/{p}/publish/'),
+                             ('POST', f'/products/{p}/disable/'), ('POST', f'/products/{p}/enable/'),
+                             ('POST', f'/products/{p}/variants/{self.their_variant.pk}/stock/')):
             with self.subTest(path=path):
                 data = basics() if '/step/' in path else dict(VARIANT) if 'variants' in path else {}
                 response = (self.client.get if method == 'GET' else self.client.post)(
@@ -942,8 +1043,9 @@ class AccessMatrixTests(SellerScreenBase):
         self.apply_food()
         self.product = self.draft()
         self.image = make_image(self.product, is_primary=True)
+        self.variant = make_variant(self.product)
         self.application = SellerCategory.objects.get(seller=self.profile)
-        p, i = self.product.pk, self.image.pk
+        p, i, v = self.product.pk, self.image.pk, self.variant.pk
         self.urls = [
             ('GET', '/dashboard/'), ('GET', '/onboarding/'), ('GET', '/onboarding/profile/'),
             ('POST', '/onboarding/profile/'), ('GET', '/onboarding/categories/'), ('GET', '/onboarding/documents/'),
@@ -957,7 +1059,8 @@ class AccessMatrixTests(SellerScreenBase):
             ('POST', f'/products/{p}/variants/save/'),
             ('POST', f'/products/{p}/images/add/'), ('POST', f'/products/{p}/images/{i}/primary/'),
             ('POST', f'/products/{p}/images/{i}/remove/'), ('POST', f'/products/{p}/submit/'),
-            ('POST', f'/products/{p}/publish/'),
+            ('POST', f'/products/{p}/publish/'), ('POST', f'/products/{p}/disable/'), ('POST', f'/products/{p}/enable/'),
+            ('POST', f'/products/{p}/variants/{v}/stock/'),
         ]
 
     def test_every_url_is_listed(self):
@@ -968,7 +1071,8 @@ class AccessMatrixTests(SellerScreenBase):
             'dashboard', 'onboarding', 'onboarding_profile', 'onboarding_categories', 'onboarding_documents',
             'onboarding_confirm', 'onboarding_verify', 'onboarding_resend', 'onboarding_welcome', 'onboarding_start', 'update_info', 'update_send',
             'category_apply', 'category_submit', 'document_upload', 'seller_documents', 'reopen', 'notifications', 'products_list', 'product_create', 'product_detail', 'product_step',
-            'variant_save', 'image_add', 'image_primary', 'image_remove', 'product_submit', 'product_publish'})
+            'variant_save', 'image_add', 'image_primary', 'image_remove', 'product_submit', 'product_publish', 'product_disable', 'product_enable',
+            'stock_update'})
         self.assertEqual(len({path for _, path in self.urls}), len(names))      # a path may be listed for GET and POST
 
     def blocked(self, response):

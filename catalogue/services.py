@@ -38,8 +38,10 @@ PRODUCT_TRANSITIONS = {
     (c.PRODUCT_LIVE, c.PRODUCT_SUBMITTED): {PRODUCT_SELLER},
     (c.PRODUCT_PAUSED, c.PRODUCT_SUBMITTED): {PRODUCT_SELLER},
     # Admin stops and activates a product. Expiry or suspension pauses it automatically.
-    (c.PRODUCT_LIVE, c.PRODUCT_PAUSED): {PRODUCT_STAFF, PRODUCT_SYSTEM},
-    (c.PRODUCT_PAUSED, c.PRODUCT_LIVE): {PRODUCT_STAFF},
+    (c.PRODUCT_LIVE, c.PRODUCT_PAUSED): {PRODUCT_STAFF, PRODUCT_SYSTEM, PRODUCT_SELLER},
+    # A seller may switch their own product off and on again (see disable_product and enable_product). Only the team can
+    # turn on a product that the team or the system stopped.
+    (c.PRODUCT_PAUSED, c.PRODUCT_LIVE): {PRODUCT_STAFF, PRODUCT_SELLER},
 }
 
 # Content can only be edited in these states. Edits in the other states are refused.
@@ -522,8 +524,15 @@ def _assert_activatable(product):
         raise ValidationError(problems)
 
 
+def _require_moderator(actor):
+    """The team-only moves share transitions with the seller's own switch, so they must check who is calling."""
+    if actor is None or actor.staff_role not in MODERATION_STAFF_ROLES:
+        raise PermissionDenied('Only the Graam Factory team can do this.')
+
+
 def activate_product(product, *, actor, request=None):
     """Staff: PAUSED back to LIVE (Active). Refused until the seller's documents are valid again."""
+    _require_moderator(actor)
     return _change_product_status(
         product,
         c.PRODUCT_LIVE,
@@ -534,8 +543,44 @@ def activate_product(product, *, actor, request=None):
     )
 
 
+def paused_by_seller(product):
+    """True if the last move to PAUSED was the seller switching it off, not the team or an expiry."""
+    from audit.models import AuditLog
+    row = (AuditLog.objects.filter(target_app_label='catalogue', target_model='product', target_id=str(product.pk),
+                                   action='PRODUCT_STATUS_CHANGED', after__status=c.PRODUCT_PAUSED)
+           .order_by('-created_at', '-pk').first())
+    return bool(row and row.actor_id is not None and row.actor_id == product.seller.user_id)
+
+
+def _require_owner(product, actor):
+    if actor is None or actor.pk != product.seller.user_id:
+        raise PermissionDenied('Only the seller can switch their own product on or off.')
+
+
+def disable_product(product, *, actor, request=None):
+    """Seller: switch a live product off. Shoppers stop seeing it. It can be switched on again."""
+    _require_owner(product, actor)
+    return _change_product_status(product, c.PRODUCT_PAUSED, actor=actor, note='Switched off by the seller.',
+                                  request=request)
+
+
+def _assert_seller_can_enable(product):
+    if not paused_by_seller(product):
+        raise ValidationError('The Graam Factory team stopped this product, so only the team can turn it back on.')
+    _assert_activatable(product)
+
+
+def enable_product(product, *, actor, request=None):
+    """Seller: switch a product they switched off back on. Refused if the team stopped it, or documents are no longer valid."""
+    _require_owner(product, actor)
+    return _change_product_status(product, c.PRODUCT_LIVE, actor=actor, note='Switched on by the seller.',
+                                  request=request, precondition=_assert_seller_can_enable,
+                                  extra={'live_at': timezone.now()})
+
+
 def stop_product(product, *, actor, reason, request=None):
     """Staff: LIVE to PAUSED. A reason is required so the seller knows why."""
+    _require_moderator(actor)
     if not reason or not reason.strip():
         raise ValidationError('A reason is required to stop a product.')
     return _change_product_status(

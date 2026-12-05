@@ -41,4 +41,7 @@ urlpatterns = [
     path('products/<int:pk>/images/<int:image_pk>/remove/', products.image_remove_view, name='image_remove'),
     path('products/<int:pk>/submit/', products.product_submit_view, name='product_submit'),
     path('products/<int:pk>/publish/', products.product_publish_view, name='product_publish'),
+    path('products/<int:pk>/disable/', products.product_disable_view, name='product_disable'),
+    path('products/<int:pk>/enable/', products.product_enable_view, name='product_enable'),
+    path('products/<int:pk>/variants/<int:variant_pk>/stock/', products.stock_update_view, name='stock_update'),
 ]
