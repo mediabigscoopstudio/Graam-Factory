@@ -1,0 +1,34 @@
+{% extends "master/base.html" %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Storage" title="Confirm delete" subtitle="Nothing has been deleted yet." %}
+<div class="gf-card">
+  <h2>{{ plan.count }} files · {{ total_mb }} MB will be freed</h2>
+  {% if plan.already_gone %}<p class="gf-muted">{{ plan.already_gone }} selected files were already gone.</p>{% endif %}
+  {% for code, message in plan.blocks %}<p class="gf-flash gf-flash--error" role="alert"><strong>Blocked:</strong> {{ message }}</p>{% endfor %}
+  <ul>
+    {% for row in first_rows %}
+    <li>{{ row.file_name }} · {{ row.size|default_if_none:0|filesizeformat }}{% if row.seller %} · {{ row.seller_name }}{% endif %}{% if row.product %} · {{ row.product.title }} ({{ row.product_status }}){% endif %}{% if row.kind == 'kyc_document' %} · seller is {{ row.seller.approval_status }}{% endif %}
+      {% for tag, label in row.tag_labels %}<span class="gf-chip gf-chip--white">{{ label }}</span> {% endfor %}</li>
+    {% endfor %}
+  </ul>
+  {% if more %}<p class="gf-muted">…and {{ more }} more.</p>{% endif %}
+  <form method="post" action="{% url 'storage_delete_confirm' %}" data-gf-full>
+    {% csrf_token %}
+    <input type="hidden" name="keys" value="{{ keys }}">
+    {% for code, text in acks %}
+    <label class="gf-field"><input type="checkbox" name="ack" value="{{ code }}"{% if code in acked %} checked{% endif %}> {{ text }}</label>
+    {% endfor %}
+    <label class="gf-field" for="confirm_text"><span>Type {{ word }} to enable the button</span>
+      <input class="gf-input" id="confirm_text" name="confirm_text" autocomplete="off"{% if plan.blocked %} disabled{% endif %}></label>
+    <a class="gf-btn gf-btn--ghost" href="{% url 'storage_files' %}">Cancel</a>
+    <button class="gf-btn gf-btn--pink" type="submit" id="go" disabled>Delete {{ plan.count }} files</button>
+  </form>
+</div>
+<script>
+(function () {
+  var t = document.getElementById('confirm_text'), b = document.getElementById('go');
+  {% if plan.blocked or not plan.count %}return;{% endif %}
+  t.addEventListener('input', function () { b.disabled = t.value.trim() !== '{{ word }}'; });
+})();
+</script>
+{% endblock %}

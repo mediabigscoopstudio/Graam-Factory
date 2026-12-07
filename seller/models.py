@@ -195,5 +195,5 @@ from django.dispatch import receiver as _receiver          # noqa: E402
 @_receiver(_post_delete, sender=SellerDocument)
 def _remove_document_file(sender, instance, **kwargs):
     """A deleted document takes its file with it."""
-    if instance.file:
+    if instance.file and not getattr(instance, '_file_removal_handled', False):
         _transaction.on_commit(lambda: instance.file.delete(save=False))

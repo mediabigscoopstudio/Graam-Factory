@@ -1,0 +1,65 @@
+{% extends "master/base.html" %}{% load static %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Storage" title="Media files" subtitle="Tick files, then delete. You will see a plan and confirm before anything is removed." %}
+<div class="gf-card gf-card--flush">
+  <form class="gf-filters" method="get" role="search" aria-label="Filter media files" data-gf-full>
+    {% for field in form %}{% if field.name != 'orphans_only' and field.name != 'inactive_photos' %}{% include "ui/form_field.html" with field=field %}{% endif %}{% endfor %}
+    <label><input type="checkbox" name="orphans_only" value="on"{% if form.orphans_only.value %} checked{% endif %}> Missing on disk only</label>
+    <label><input type="checkbox" name="inactive_photos" value="on"{% if form.inactive_photos.value %} checked{% endif %}> Only photos on non-live products</label>
+    <div class="gf-filter-actions"><button class="gf-btn gf-btn--lime" type="submit">Apply</button></div>
+  </form>
+  <form method="post" action="{% url 'storage_delete_preview' %}" id="media-form" data-gf-full>
+    {% csrf_token %}
+    {% for name, value in form.data.items %}{% if name != 'page' and name != 'csrfmiddlewaretoken' %}<input type="hidden" name="{{ name }}" value="{{ value }}" disabled data-filter>{% endif %}{% endfor %}
+    <div class="gf-filters">
+      <label><input type="checkbox" id="pick-page"> Select all on this page</label>
+      <label><input type="checkbox" name="select_all_matching" value="1" id="pick-all"> Select all {{ matching }} matching the filter ({{ matching_mb }} MB)</label>
+      <span id="selected-bar" class="gf-muted" role="status" aria-live="polite" style="position:sticky;top:0;">0 selected</span>
+      <button class="gf-btn gf-btn--pink" type="submit" id="delete-btn" disabled>Delete selected</button>
+    </div>
+    <div class="gf-table-wrap">
+      <table class="gf-table">
+        <caption class="sr-only">Media files</caption>
+        <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Preview</th><th scope="col">File</th><th scope="col">Size</th><th scope="col">Uploaded</th><th scope="col">Seller</th><th scope="col">Product</th><th scope="col">Context</th></tr></thead>
+        <tbody>
+          {% for row in page_obj %}
+          <tr>
+            <td><input type="checkbox" name="selected" value="{{ row.key }}" class="pick" aria-label="Select {{ row.file_name }}" data-bytes="{{ row.size|default:0 }}"></td>
+            <td>{% if row.is_image and not row.missing_on_disk %}<img src="{% get_media_prefix %}{{ row.name }}" alt="" width="48" height="48" loading="lazy" style="object-fit:cover;">{% elif row.kind == 'kyc_document' %}<a href="{% url 'document_file' row.pk %}" target="_blank" rel="noopener" aria-label="Open document">📄</a>{% else %}<span aria-hidden="true">—</span>{% endif %}</td>
+            <td>{{ row.file_name }}{% if row.is_primary %} <span class="gf-chip gf-chip--lime">Main</span>{% endif %}</td>
+            <td>{% if row.size is None %}—{% else %}{{ row.size|filesizeformat }}{% endif %}</td>
+            <td>{{ row.uploaded_at|date:"d M Y" }}</td>
+            <td>{% if row.seller %}<a class="gf-row-link" href="{% url 'seller_detail' row.seller.pk %}">{{ row.seller_name }}</a>{% endif %}</td>
+            <td>{% if row.product %}<a class="gf-row-link" href="{% url 'product_detail' row.product.pk %}">{{ row.product.title }}</a> {% include "ui/status_chip.html" with status=row.product_status label=row.product.get_status_display %}{% endif %}</td>
+            <td>{% for tag, label in row.tag_labels %}<span class="gf-chip gf-chip--{% if tag == 'ONLY_PHOTO_OF_LIVE' or tag == 'HAS_ORDERS' or tag == 'KYC' %}pink{% else %}white{% endif %}">{{ label }}</span> {% endfor %}</td>
+          </tr>
+          {% empty %}
+          <tr><td colspan="8">{% include "ui/empty_state.html" with title="No files match" body="Try loosening the filters." %}</td></tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </form>
+  {% include "ui/pagination.html" with page_obj=page_obj query=query %}
+</div>
+<script>
+(function () {
+  var form = document.getElementById('media-form'); if (!form) return;
+  var picks = form.querySelectorAll('.pick'), bar = document.getElementById('selected-bar'),
+      btn = document.getElementById('delete-btn'), all = document.getElementById('pick-all'),
+      page = document.getElementById('pick-page');
+  var filters = form.querySelectorAll('[data-filter]');
+  function refresh() {
+    var n = 0, bytes = 0;
+    picks.forEach(function (p) { if (p.checked) { n++; bytes += parseInt(p.dataset.bytes, 10) || 0; } });
+    filters.forEach(function (f) { f.disabled = !all.checked; });
+    if (all.checked) { bar.textContent = 'All {{ matching }} matching files selected · {{ matching_mb }} MB'; btn.disabled = false; return; }
+    bar.textContent = n + ' selected · ' + (bytes / 1048576).toFixed(2) + ' MB'; btn.disabled = n === 0;
+  }
+  page.addEventListener('change', function () { picks.forEach(function (p) { p.checked = page.checked; }); refresh(); });
+  all.addEventListener('change', refresh);
+  picks.forEach(function (p) { p.addEventListener('change', refresh); });
+  refresh();
+})();
+</script>
+{% endblock %}

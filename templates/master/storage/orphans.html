@@ -1,0 +1,26 @@
+{% extends "master/base.html" %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Storage" title="Orphan files" subtitle="Files on disk that no photo or document refers to. This page walks the disk afresh each time." %}
+<div class="gf-card gf-card--flush">
+  <form method="post" data-gf-full>
+    {% csrf_token %}
+    <div class="gf-filters">
+      <span>{{ total }} orphan files · {{ total_mb }} MB</span>
+      <label class="gf-field"><span>Type {{ word }} to confirm</span><input class="gf-input" name="confirm_text" autocomplete="off"></label>
+      <button class="gf-btn gf-btn--pink" type="submit">Delete selected</button>
+      <button class="gf-btn gf-btn--ink" type="submit" name="all" value="1">Delete all {{ total }}</button>
+    </div>
+    <div class="gf-table-wrap"><table class="gf-table">
+      <caption class="sr-only">Orphan files</caption>
+      <thead><tr><th scope="col"><span class="sr-only">Select</span></th><th scope="col">Where</th><th scope="col">Path</th><th scope="col">Size</th><th scope="col">Modified</th></tr></thead>
+      <tbody>
+      {% for o in page_obj %}
+        <tr><td><input type="checkbox" name="selected" value="{{ o.key }}" aria-label="Select {{ o.name }}"></td><td>{{ o.root }}</td><td>{{ o.name }}</td><td>{{ o.size|filesizeformat }}</td><td>{{ o.mtime|date:"d M Y H:i" }}</td></tr>
+      {% empty %}
+        <tr><td colspan="5">{% include "ui/empty_state.html" with title="No orphan files" body="Every file on disk belongs to a photo or document." %}</td></tr>
+      {% endfor %}
+      </tbody></table></div>
+  </form>
+  {% include "ui/pagination.html" with page_obj=page_obj query=query %}
+</div>
+{% endblock %}

@@ -3,7 +3,7 @@ from django.urls import path
 
 from accounts.views import unauthorized_view
 
-from . import audit_views, categories, commerce_views as cv, documents, products, qualify, sellers, views
+from . import storage_views, audit_views, categories, commerce_views as cv, documents, products, qualify, sellers, views
 
 urlpatterns = [
     # Must come before the admin include. Admin login is not a second, unthrottled login path.
@@ -71,6 +71,12 @@ urlpatterns = [
     path('webhooks/', cv.webhook_list_view, name='webhooks_list'),
     path('webhooks/<int:pk>/', cv.webhook_detail_view, name='webhook_detail'),
     path('webhooks/<int:pk>/retry/', cv.webhook_retry_view, name='webhook_retry'),
+
+    path('storage/', storage_views.storage_overview_view, name='storage'),
+    path('storage/files/', storage_views.media_list_view, name='storage_files'),
+    path('storage/delete/preview/', storage_views.delete_preview_view, name='storage_delete_preview'),
+    path('storage/delete/confirm/', storage_views.delete_confirm_view, name='storage_delete_confirm'),
+    path('storage/orphans/', storage_views.orphans_view, name='storage_orphans'),
 
     path('audit/', audit_views.audit_list_view, name='audit_list'),
     path('audit/export/', audit_views.audit_export_view, name='audit_export'),

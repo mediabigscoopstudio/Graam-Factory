@@ -231,5 +231,5 @@ from django.dispatch import receiver as _receiver          # noqa: E402
 @_receiver(_post_delete, sender=ProductImage)
 def _remove_image_file(sender, instance, **kwargs):
     """A deleted photo takes its file with it."""
-    if instance.file:
+    if instance.file and not getattr(instance, '_file_removal_handled', False):
         _transaction.on_commit(lambda: instance.file.delete(save=False))

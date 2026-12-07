@@ -1,0 +1,14 @@
+{% extends "master/base.html" %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Housekeeping" title="Storage &amp; cleanup" subtitle="Media files only. Products, orders, payments and sellers are never deleted here." %}
+<div class="gf-stat-grid">
+  {% for kind, bucket in data.kinds %}
+  <div class="gf-card"><p class="gf-eyebrow">{{ bucket.label }}</p><h2>{{ bucket.count }} files</h2>
+    <p class="gf-muted">{{ bucket.bytes|filesizeformat }}{% if bucket.missing %} · {{ bucket.missing }} missing on disk{% endif %}</p></div>
+  {% endfor %}
+  <div class="gf-card"><p class="gf-eyebrow">On disk</p><h2>{{ data.total_files }} files</h2><p class="gf-muted">{{ total_mb }} MB counted. Orphans: {{ data.orphan_count }}.</p></div>
+</div>
+<p class="gf-muted">Totals are cached for a few minutes.</p>
+<p><a class="gf-btn gf-btn--lime" href="{% url 'storage_files' %}">Browse media files</a>
+<a class="gf-btn gf-btn--ghost" href="{% url 'storage_orphans' %}">Scan for orphan files</a></p>
+{% endblock %}
