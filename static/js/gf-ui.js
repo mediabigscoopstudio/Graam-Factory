@@ -58,5 +58,5 @@
   });
   function storageInit() { var form = document.getElementById('media-form'); if (form) { storageRefresh(form); } }
   document.addEventListener('DOMContentLoaded', storageInit);
-  document.addEventListener('gf:live', storageInit);
+  document.addEventListener('gf:swapped', storageInit);
 })();
