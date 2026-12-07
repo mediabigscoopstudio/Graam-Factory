@@ -2,19 +2,7 @@
 {% block content %}
 {% include "ui/page_header.html" with eyebrow=product.category.name|default:"Products" title=product.title|default:"Add a product" subtitle="Five short steps. Your draft is saved as you go, so you can leave and come back." %}
 
-<nav class="pw" aria-label="Product steps">
-  <ol class="pw-steps">
-    {% for s in steps %}
-    <li class="pw-step{% if s.current %} is-current{% endif %}{% if s.done %} is-done{% endif %}{% if not s.url and not s.current %} is-locked{% endif %}">
-      {% if s.url and not s.current %}<a class="pw-link" href="{{ s.url }}">{% else %}<span class="pw-link"{% if s.current %} aria-current="step"{% endif %}>{% endif %}
-        <span class="pw-dot">{% if s.done %}&#10003;{% else %}{{ s.n }}{% endif %}</span>
-        <span class="pw-label">{{ s.name }}</span>
-      {% if s.url and not s.current %}</a>{% else %}</span>{% endif %}
-    </li>
-    {% endfor %}
-  </ol>
-  <p class="pw-now">Step {{ step }} of {{ step_count }} &middot; <strong>{{ step_name }}</strong>{% if product %} {% include "ui/status_chip.html" with status=product.status label=product.get_status_display %}{% endif %}</p>
-</nav>
+{% include "seller/products/_stepper.html" %}
 
 {% if resubmits %}<p class="pw-banner">This product is {{ product.get_status_display|lower }}. Saving a change sends it back to the Graam Factory team to check again.</p>{% endif %}
 

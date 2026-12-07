@@ -1,0 +1,24 @@
+{% extends "master/products/edit_base.html" %}
+{% block step_body %}
+<section class="gf-card">
+  <div class="gf-card-head"><h2>Photos</h2><span class="gf-card-subtitle">JPEG, PNG or WebP, up to 5 MB each, at most 8.</span></div>
+  {% if images %}<ul class="pw-photos">
+    {% for image in images %}<li class="pw-photo{% if image.is_primary %} is-main{% endif %}">
+      <img src="{{ image.file.url }}" alt="{{ image.alt_text }}">
+      <p>{{ image.alt_text }}{% if image.is_primary %} <span class="gf-chip gf-chip--lime">Main</span>{% endif %}</p>
+      <div class="gf-btn-row">
+        {% if not image.is_primary %}<form class="gf-form-inline" method="post" action="{% url 'product_edit_image_primary' product.pk image.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--small gf-btn--ghost" type="submit">Make main</button></form>{% endif %}
+        <form class="gf-form-inline" method="post" action="{% url 'product_edit_image_remove' product.pk image.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--small gf-btn--ink" type="submit">Remove</button></form>
+      </div></li>{% endfor %}</ul>
+  {% else %}<p class="gf-muted">No photos yet.</p>{% endif %}
+</section>
+<form class="gf-card" method="post" action="{% url 'product_edit_image_add' product.pk %}" enctype="multipart/form-data" style="margin-top:16px;" novalidate>{% csrf_token %}
+  <h2>Add a photo</h2>
+  {% for field in image_form %}{% include "ui/form_field.html" with field=field %}{% endfor %}
+  <div class="pw-nav"><button class="gf-btn gf-btn--lime" type="submit">Upload photo</button></div>
+</form>
+<div class="pw-nav pw-nav--page">
+  <a class="gf-btn gf-btn--ghost" href="{% url 'product_edit_step' product.pk 3 %}">&larr; Back</a>
+  <a class="gf-btn gf-btn--lime" href="{% url 'product_edit_step' product.pk 5 %}">Review &rarr;</a>
+</div>
+{% endblock %}

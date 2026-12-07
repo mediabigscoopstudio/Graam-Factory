@@ -1,0 +1,20 @@
+{% extends "master/products/edit_base.html" %}
+{% block step_body %}
+<form class="gf-card" method="post" action="{% url 'product_edit_step' product.pk 1 %}" novalidate>{% csrf_token %}
+  <h2>What is it, and where is it from?</h2>
+  {% if form.non_field_errors %}<ul class="gf-errorlist">{% for e in form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+  {% include "ui/form_field.html" with field=form.category %}
+  <p class="gf-muted">Moving it to a category the seller has not applied for is allowed. The change is logged.</p>
+  {% include "ui/form_field.html" with field=form.title %}
+  <h2 style="margin-top:22px;">Where is it made?</h2>
+  <div class="gf-grid gf-grid--two">
+    {% include "ui/form_field.html" with field=form.origin_village %}{% include "ui/form_field.html" with field=form.origin_district %}
+    {% include "ui/form_field.html" with field=form.origin_state %}{% include "ui/form_field.html" with field=form.origin_pincode %}
+  </div>
+  <div class="pw-nav">
+    <a class="gf-btn gf-btn--ghost" href="{% url 'product_detail' product.pk %}">Cancel</a>
+    <button class="gf-btn gf-btn--ghost" type="submit" name="exit" value="1">Save and close</button>
+    <button class="gf-btn gf-btn--lime" type="submit">Save and continue &rarr;</button>
+  </div>
+</form>
+{% endblock %}

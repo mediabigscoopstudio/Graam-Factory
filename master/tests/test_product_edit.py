@@ -39,18 +39,22 @@ class ProductEditTests(PrivateMediaMixin, MasterHostTestCase):
         make_seller_category(self.profile, self.food)
         self.product = make_product(self.profile, self.food, status=c.PRODUCT_SUBMITTED, title='Original')
         self.url = f'/products/{self.product.pk}/edit/'
+        self.step = lambda n: f'{self.url}step/{n}/'
         sign_in_master(self.client, self.master)
 
-    def test_the_edit_page_opens_for_every_status_and_the_detail_page_links_to_it(self):
+    def test_every_step_opens_for_every_status_and_the_old_address_goes_to_step_1(self):
         for status in (c.PRODUCT_DRAFT, c.PRODUCT_SUBMITTED, c.PRODUCT_NEEDS_CHANGES, c.PRODUCT_APPROVED,
                        c.PRODUCT_REJECTED, c.PRODUCT_LIVE, c.PRODUCT_PAUSED):
             Product.objects.filter(pk=self.product.pk).update(status=status)
-            self.assertEqual(self.master_get(self.url).status_code, 200, status)
+            for n in (1, 2, 3, 4, 5):
+                self.assertEqual(self.master_get(self.step(n)).status_code, 200, (status, n))
+        self.assertTrue(self.master_get(self.url).url.endswith('/edit/step/1/'))
+        self.assertEqual(self.master_get(self.step(9)).status_code, 404)
         self.assertContains(self.master_get(f'/products/{self.product.pk}/'), self.url)
         self.assertContains(self.master_get('/products/'), self.url)
 
     def test_basics_can_be_changed_on_a_product_that_is_waiting_for_review_without_changing_its_status(self):
-        response = self.master_post(f'{self.url}basics/', dict(BASICS, category=self.food.pk), follow=True)
+        response = self.master_post(self.step(1), dict(BASICS, category=self.food.pk), follow=True)
         self.assertEqual(response.status_code, 200)
         self.product.refresh_from_db()
         self.assertEqual((self.product.title, self.product.status), ('Edited by the team', c.PRODUCT_SUBMITTED))
@@ -58,7 +62,7 @@ class ProductEditTests(PrivateMediaMixin, MasterHostTestCase):
         self.assertEqual(row.actor, self.master)
 
     def test_the_category_can_be_changed_even_when_the_seller_never_applied_for_it(self):
-        self.master_post(f'{self.url}basics/', dict(BASICS, category=self.crafts.pk))
+        self.master_post(self.step(1), dict(BASICS, category=self.crafts.pk))
         self.product.refresh_from_db()
         self.assertEqual(self.product.category, self.crafts)
         self.assertTrue(AuditLog.objects.filter(action='PRODUCT_CATEGORY_CHANGED').exists())
@@ -66,7 +70,7 @@ class ProductEditTests(PrivateMediaMixin, MasterHostTestCase):
     def test_a_rejected_product_and_a_live_product_can_both_be_edited_and_stay_as_they_are(self):
         for status in (c.PRODUCT_REJECTED, c.PRODUCT_LIVE):
             Product.objects.filter(pk=self.product.pk).update(status=status)
-            self.master_post(f'{self.url}details/', {
+            self.master_post(self.step(2), {
                 'description': f'Fixed for {status}', 'story': 'S', 'regulatory_details': 'FSSAI 1', 'claims': []})
             self.product.refresh_from_db()
             self.assertEqual((self.product.status, self.product.description), (status, f'Fixed for {status}'))
@@ -89,14 +93,14 @@ class ProductEditTests(PrivateMediaMixin, MasterHostTestCase):
         self.assertEqual(self.product.images.count(), 1)
 
     def test_a_bad_form_is_shown_again_with_the_errors_and_nothing_is_saved(self):
-        response = self.master_post(f'{self.url}basics/', dict(BASICS, category=self.food.pk, title=''))
+        response = self.master_post(self.step(1), dict(BASICS, category=self.food.pk, title=''))
         self.assertEqual(response.status_code, 200)
         self.assertContains(response, 'gf-errorlist')
         self.product.refresh_from_db()
         self.assertEqual(self.product.title, 'Original')
 
     def test_a_value_the_service_refuses_is_reported_and_nothing_is_saved(self):
-        response = self.master_post(f'{self.url}basics/', dict(BASICS, category=self.food.pk, origin_pincode='12'),
+        response = self.master_post(self.step(1), dict(BASICS, category=self.food.pk, origin_pincode='12'),
                                     follow=True)
         self.assertTrue(any('pincode' in str(m).lower() or '6' in str(m) for m in response.context['messages']))
         self.product.refresh_from_db()
@@ -107,7 +111,7 @@ class ProductEditTests(PrivateMediaMixin, MasterHostTestCase):
         from accounts.tests.base import host_header
         stranger = Client()
         stranger.force_login(self.profile.user)                          # a seller's login does not work on master
-        for method, path in (('get', self.url), ('post', f'{self.url}basics/')):
+        for method, path in (('get', self.url), ('post', self.step(1))):
             response = getattr(stranger, method)(path, HTTP_HOST=host_header('master'))
             self.assertEqual(response.status_code, 302, path)
             self.assertIn('/login/', response.url)
@@ -121,3 +125,26 @@ class ProductEditTests(PrivateMediaMixin, MasterHostTestCase):
         from catalogue.services import update_product
         with self.assertRaises(PermissionDenied):
             update_product(self.product, actor=self.profile.user, staff=True, title='Sneaky')
+
+    def test_the_five_steps_show_the_same_stepper_and_all_are_open(self):
+        page = self.master_get(self.step(3))
+        for name in ('Basics', 'Details', 'Variants', 'Photos', 'Review'):
+            self.assertContains(page, name)
+        self.assertContains(page, 'Step 3 of 5')
+        self.assertNotContains(page, 'is-locked')
+        self.assertContains(page, self.step(5))
+
+    def test_saving_a_step_moves_to_the_next_and_save_and_close_goes_back_to_the_product(self):
+        response = self.master_post(self.step(1), dict(BASICS, category=self.food.pk))
+        self.assertTrue(response.url.endswith('/edit/step/2/'))
+        closed = self.master_post(self.step(2), {'description': 'D', 'story': '', 'regulatory_details': '', 'claims': [], 'exit': '1'})
+        self.assertEqual(closed.url, f'/products/{self.product.pk}/')
+
+    def test_the_review_step_lists_what_the_seller_is_missing(self):
+        self.product.variants.all().delete()
+        page = self.master_get(self.step(5))
+        self.assertContains(page, 'Still missing before the seller can submit it')
+        self.assertContains(page, 'Add at least one variant')
+
+    def test_steps_3_to_5_do_not_take_a_form_post(self):
+        self.assertEqual(self.master_post(self.step(3), {}).status_code, 405)

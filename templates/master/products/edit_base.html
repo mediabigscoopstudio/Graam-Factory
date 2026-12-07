@@ -1,0 +1,7 @@
+{% extends "master/base.html" %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Edit as the team" title=product.title subtitle="Five steps, all open. Each save is applied at once, the status never changes, and every edit is written to the timeline." %}
+{% include "seller/products/_stepper.html" %}
+<p class="pw-banner">{{ product.seller.business_name|default:product.seller.user.email }} &middot; {% include "ui/status_chip.html" with status=product.status label=product.get_status_display %} &middot; <a class="gf-row-link" href="{% url 'product_detail' product.pk %}">Back to the product</a></p>
+{% block step_body %}{% endblock %}
+{% endblock %}
