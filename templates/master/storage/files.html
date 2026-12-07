@@ -15,7 +15,7 @@
       <label><input type="checkbox" id="pick-page"> Select all on this page</label>
       <label><input type="checkbox" name="select_all_matching" value="1" id="pick-all"> Select all {{ matching }} matching the filter ({{ matching_mb }} MB)</label>
       <span id="selected-bar" class="gf-muted" role="status" aria-live="polite" style="position:sticky;top:0;">0 selected</span>
-      <button class="gf-btn gf-btn--pink" type="submit" id="delete-btn" disabled>Delete selected</button>
+      <button class="gf-btn gf-btn--pink" type="submit" id="delete-btn">Delete selected</button>
     </div>
     <div class="gf-table-wrap">
       <table class="gf-table">
@@ -42,24 +42,4 @@
   </form>
   {% include "ui/pagination.html" with page_obj=page_obj query=query %}
 </div>
-<script>
-(function () {
-  var form = document.getElementById('media-form'); if (!form) return;
-  var picks = form.querySelectorAll('.pick'), bar = document.getElementById('selected-bar'),
-      btn = document.getElementById('delete-btn'), all = document.getElementById('pick-all'),
-      page = document.getElementById('pick-page');
-  var filters = form.querySelectorAll('[data-filter]');
-  function refresh() {
-    var n = 0, bytes = 0;
-    picks.forEach(function (p) { if (p.checked) { n++; bytes += parseInt(p.dataset.bytes, 10) || 0; } });
-    filters.forEach(function (f) { f.disabled = !all.checked; });
-    if (all.checked) { bar.textContent = 'All {{ matching }} matching files selected · {{ matching_mb }} MB'; btn.disabled = false; return; }
-    bar.textContent = n + ' selected · ' + (bytes / 1048576).toFixed(2) + ' MB'; btn.disabled = n === 0;
-  }
-  page.addEventListener('change', function () { picks.forEach(function (p) { p.checked = page.checked; }); refresh(); });
-  all.addEventListener('change', refresh);
-  picks.forEach(function (p) { p.addEventListener('change', refresh); });
-  refresh();
-})();
-</script>
 {% endblock %}

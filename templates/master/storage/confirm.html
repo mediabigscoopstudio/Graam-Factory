@@ -19,16 +19,9 @@
     <label class="gf-field"><input type="checkbox" name="ack" value="{{ code }}"{% if code in acked %} checked{% endif %}> {{ text }}</label>
     {% endfor %}
     <label class="gf-field" for="confirm_text"><span>Type {{ word }} to enable the button</span>
-      <input class="gf-input" id="confirm_text" name="confirm_text" autocomplete="off"{% if plan.blocked %} disabled{% endif %}></label>
+      <input class="gf-input" id="confirm_text" name="confirm_text" autocomplete="off" data-type-to-confirm="{{ word }}" data-confirm-button="#go"{% if plan.blocked %} disabled{% endif %}></label>
     <a class="gf-btn gf-btn--ghost" href="{% url 'storage_files' %}">Cancel</a>
-    <button class="gf-btn gf-btn--pink" type="submit" id="go" disabled>Delete {{ plan.count }} files</button>
+    <button class="gf-btn gf-btn--pink" type="submit" id="go"{% if plan.blocked or not plan.count %} disabled{% endif %}>Delete {{ plan.count }} files</button>
   </form>
 </div>
-<script>
-(function () {
-  var t = document.getElementById('confirm_text'), b = document.getElementById('go');
-  {% if plan.blocked or not plan.count %}return;{% endif %}
-  t.addEventListener('input', function () { b.disabled = t.value.trim() !== '{{ word }}'; });
-})();
-</script>
 {% endblock %}
