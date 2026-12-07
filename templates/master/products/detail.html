@@ -1,12 +1,12 @@
 {% extends "master/base.html" %}
 {% load gf_ui %}
 {% block content %}
-{% include "ui/page_header.html" with eyebrow=product.category.name title=product.title subtitle="Read-only for staff. The seller edits this product; staff verify it and decide whether it is visible." %}
+{% include "ui/page_header.html" with eyebrow=product.category.name title=product.title subtitle="Staff verify this product and decide whether it is visible. You can also edit any detail of it." %}
 
 <div class="gf-grid gf-grid--two">
   <div class="gf-stack">
     <section class="gf-card" aria-labelledby="product-heading">
-      <div class="gf-card-head"><h2 id="product-heading">Product</h2>{% include "ui/status_chip.html" with status=product.status label=product.get_status_display %}</div>
+      <div class="gf-card-head"><h2 id="product-heading">Product</h2>{% include "ui/status_chip.html" with status=product.status label=product.get_status_display %}<a class="gf-btn gf-btn--small gf-btn--lime" href="{% url 'product_edit' product.pk %}">Edit this product</a></div>
       <dl class="gf-dl">
         <dt>Seller</dt><dd>{{ product.seller.business_name|default:product.seller.user.email }}</dd>
         <dt>Category</dt><dd>{{ product.category.name }}</dd>

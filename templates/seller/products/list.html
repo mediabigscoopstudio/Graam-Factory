@@ -36,6 +36,7 @@
           {% if row.next_step %}<a class="gf-btn gf-btn--small gf-btn--lime" href="{% url 'product_step' product.pk row.next_step %}">Continue</a>
           {% elif row.editable %}<a class="gf-btn gf-btn--small gf-btn--lime" href="{% url 'product_step' product.pk 1 %}">Edit</a>{% endif %}
           <a class="gf-btn gf-btn--small gf-btn--ghost" href="{% url 'product_detail' product.pk %}">View</a>
+          {% if row.can_withdraw %}<form class="gf-form-inline" method="post" action="{% url 'product_withdraw' product.pk %}">{% csrf_token %}<input type="hidden" name="from" value="list"><button class="gf-btn gf-btn--small gf-btn--lime" type="submit">Withdraw to edit</button></form>{% endif %}
           {% if row.can_publish and seller_approved %}<form class="gf-form-inline" method="post" action="{% url 'product_publish' product.pk %}">{% csrf_token %}<input type="hidden" name="from" value="list"><button class="gf-btn gf-btn--small gf-btn--lime" type="submit">Publish</button></form>{% endif %}
           {% if row.can_disable %}<button type="button" class="gf-btn gf-btn--small gf-btn--ink" data-gf-dialog="dlg-off-{{ product.pk }}">Disable</button>{% endif %}
           {% if row.can_enable %}<form class="gf-form-inline" method="post" action="{% url 'product_enable' product.pk %}">{% csrf_token %}<input type="hidden" name="from" value="list"><button class="gf-btn gf-btn--small gf-btn--lime" type="submit">Enable</button></form>{% endif %}

@@ -765,6 +765,38 @@ class ProductWizardTests(SellerScreenBase):
         SellerProfile.objects.filter(pk=self.profile.pk).update(approval_status=SellerProfile.APPROVAL_UNDER_REVIEW)
         self.assertTrue(self.get('/documents/').url.endswith('/dashboard/'))
 
+    def test_a_submitted_product_can_be_withdrawn_edited_and_submitted_again(self):
+        product = self.start()
+        self.post(f'/products/{product.pk}/step/2/', DETAILS)
+        self.post(f'/products/{product.pk}/variants/save/', VARIANT)
+        self.post(f'/products/{product.pk}/images/add/', {'file': photo(), 'alt_text': 'Front'})
+        Product.objects.filter(pk=product.pk).update(status=c.PRODUCT_SUBMITTED)
+        page = self.get(f'/products/{product.pk}/')
+        self.assertContains(page, 'Withdraw to edit')                           # the button that was missing
+        self.assertContains(self.get('/products/'), 'Withdraw to edit')
+        self.assertEqual(self.get(f'/products/{product.pk}/step/1/').status_code, 302)   # locked while it is in review
+        response = self.post(f'/products/{product.pk}/withdraw/')
+        self.assertEqual(response.redirect_chain[-1][0], f'/products/{product.pk}/step/1/')
+        product.refresh_from_db()
+        self.assertEqual(product.status, c.PRODUCT_DRAFT)
+        self.post(f'/products/{product.pk}/step/1/', basics(title='A better name'))
+        product.refresh_from_db()
+        self.assertEqual(product.title, 'A better name')
+
+    def test_only_a_submitted_product_can_be_withdrawn(self):
+        product = self.start()
+        response = self.post(f'/products/{product.pk}/withdraw/')
+        self.assertTrue(any('Cannot move product' in m for m in self.texts(response)))
+        product.refresh_from_db()
+        self.assertEqual(product.status, c.PRODUCT_DRAFT)
+
+    def test_a_rejected_product_says_what_to_do_instead_of_showing_nothing(self):
+        product = self.start()
+        Product.objects.filter(pk=product.pk).update(status=c.PRODUCT_REJECTED)
+        page = self.get(f'/products/{product.pk}/')
+        self.assertContains(page, 'support@graamfactory.com')
+        self.assertNotContains(page, 'Withdraw to edit')
+
     def test_every_step_page_for_an_editable_product_opens_and_saves_a_change(self):
         product = self.draft()
         make_variant(product)
@@ -1002,6 +1034,7 @@ class IsolationTests(SellerScreenBase):
                              ('POST', f'/products/{p}/images/{i}/primary/'), ('POST', f'/products/{p}/images/{i}/remove/'),
                              ('POST', f'/products/{p}/submit/'), ('POST', f'/products/{p}/publish/'),
                              ('POST', f'/products/{p}/disable/'), ('POST', f'/products/{p}/enable/'),
+                             ('POST', f'/products/{p}/withdraw/'),
                              ('POST', f'/products/{p}/variants/{self.their_variant.pk}/stock/')):
             with self.subTest(path=path):
                 data = basics() if '/step/' in path else dict(VARIANT) if 'variants' in path else {}
@@ -1060,7 +1093,7 @@ class AccessMatrixTests(SellerScreenBase):
             ('POST', f'/products/{p}/images/add/'), ('POST', f'/products/{p}/images/{i}/primary/'),
             ('POST', f'/products/{p}/images/{i}/remove/'), ('POST', f'/products/{p}/submit/'),
             ('POST', f'/products/{p}/publish/'), ('POST', f'/products/{p}/disable/'), ('POST', f'/products/{p}/enable/'),
-            ('POST', f'/products/{p}/variants/{v}/stock/'),
+            ('POST', f'/products/{p}/withdraw/'), ('POST', f'/products/{p}/variants/{v}/stock/'),
         ]
 
     def test_every_url_is_listed(self):
@@ -1072,7 +1105,7 @@ class AccessMatrixTests(SellerScreenBase):
             'onboarding_confirm', 'onboarding_verify', 'onboarding_resend', 'onboarding_welcome', 'onboarding_start', 'update_info', 'update_send',
             'category_apply', 'category_submit', 'document_upload', 'seller_documents', 'reopen', 'notifications', 'products_list', 'product_create', 'product_detail', 'product_step',
             'variant_save', 'image_add', 'image_primary', 'image_remove', 'product_submit', 'product_publish', 'product_disable', 'product_enable',
-            'stock_update'})
+            'product_withdraw', 'stock_update'})
         self.assertEqual(len({path for _, path in self.urls}), len(names))      # a path may be listed for GET and POST
 
     def blocked(self, response):

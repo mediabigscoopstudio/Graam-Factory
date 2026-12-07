@@ -158,7 +158,7 @@ def _list_rows(seller):
             'photo': next((i for i in product.images.all() if i.is_primary), None) or next(iter(product.images.all()), None),
             'editable': _is_editable(product), 'next_step': _furthest(product) if draft else None,
             'can_disable': product.status == c.PRODUCT_LIVE, 'can_enable': mine, 'team_stopped': paused and not mine,
-            'can_publish': product.status == c.PRODUCT_APPROVED,
+            'can_publish': product.status == c.PRODUCT_APPROVED, 'can_withdraw': product.status == c.PRODUCT_SUBMITTED,
         })
     return rows
 
@@ -251,7 +251,7 @@ def _context(request, product):
         'can_submit': product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES),
         'continue_step': _furthest(product) if product.status in (c.PRODUCT_DRAFT, c.PRODUCT_NEEDS_CHANGES) else 1,
         'can_publish': product.status == c.PRODUCT_APPROVED,
-        'can_disable': product.status == c.PRODUCT_LIVE,
+        'can_disable': product.status == c.PRODUCT_LIVE, 'can_withdraw': product.status == c.PRODUCT_SUBMITTED,
         'can_enable': product.status == c.PRODUCT_PAUSED and catalogue.paused_by_seller(product),
         'team_stopped': product.status == c.PRODUCT_PAUSED and not catalogue.paused_by_seller(product),
         'seller_approved': seller.approval_status == SellerProfile.APPROVAL_APPROVED,
@@ -373,3 +373,17 @@ def stock_update_view(request, pk, variant_pk):
     except (ValidationError, PermissionDenied) as error:
         messages.error(request, _text(error))
     return redirect(reverse('products_list'))
+
+
+@require_POST
+@seller_required
+def product_withdraw_view(request, pk):
+    """Take a submitted product back from review so it can be edited. It becomes a draft; submit it again when ready."""
+    product = _own_product(request, pk)
+    try:
+        catalogue.withdraw_product(product, actor=request.user, request=request)
+        messages.success(request, 'Taken back from review. Make your changes, then submit it again.')
+        return _back_to(product, 1) if request.POST.get('from') != 'list' else redirect(reverse('products_list'))
+    except (ValidationError, PermissionDenied) as error:
+        messages.error(request, _text(error))
+        return _back_to_list_or_detail(request, product)

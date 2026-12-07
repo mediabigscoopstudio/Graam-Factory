@@ -33,6 +33,8 @@ PRODUCT_TRANSITIONS = {
     (c.PRODUCT_SUBMITTED, c.PRODUCT_NEEDS_CHANGES): {PRODUCT_STAFF},
     (c.PRODUCT_SUBMITTED, c.PRODUCT_REJECTED): {PRODUCT_STAFF},
     (c.PRODUCT_APPROVED, c.PRODUCT_LIVE): {PRODUCT_SELLER},
+    # The seller takes a product back from review to change it (withdraw_product), then submits it again.
+    (c.PRODUCT_SUBMITTED, c.PRODUCT_DRAFT): {PRODUCT_SELLER},
     # Content edits send a product back for verification before it can be seen.
     (c.PRODUCT_APPROVED, c.PRODUCT_SUBMITTED): {PRODUCT_SELLER},
     (c.PRODUCT_LIVE, c.PRODUCT_SUBMITTED): {PRODUCT_SELLER},
@@ -378,20 +380,25 @@ def pause_non_compliant_products(seller, *, actor, reason, request=None):
 # Seller-only content editing. Admins never edit product content.
 # ---------------------------------------------------------------------------
 
-def _edit_content(product, *, actor, request=None, summary, mutate):
-    """Apply a seller's content change under lock, then resubmit if the product was live or approved.
+def _edit_content(product, *, actor, request=None, summary, mutate, staff=False):
+    """Apply a change to a product's content under lock.
 
+    A seller's change is allowed in the editable states, and sends a live or approved product back for review.
+    `staff=True` is the team editing any product in any state: nothing is resubmitted and the status never changes.
     `mutate(product)` performs the change and returns a value. Returns (product, value).
     """
     with transaction.atomic():
         product = Product.objects.select_for_update().get(pk=product.pk)
-        if actor is None or actor.pk != product.seller.user_id:
-            raise PermissionDenied('Only the seller can edit this product.')
-        if product.status not in EDITABLE_WITHOUT_RESUBMIT | EDITABLE_WITH_RESUBMIT:
-            raise ValidationError(f'A product in {product.status} cannot be edited right now.')
+        if staff:
+            _require_moderator(actor)
+        else:
+            if actor is None or actor.pk != product.seller.user_id:
+                raise PermissionDenied('Only the seller can edit this product.')
+            if product.status not in EDITABLE_WITHOUT_RESUBMIT | EDITABLE_WITH_RESUBMIT:
+                raise ValidationError(f'A product in {product.status} cannot be edited right now.')
 
         value = mutate(product)
-        if product.status in EDITABLE_WITH_RESUBMIT:
+        if not staff and product.status in EDITABLE_WITH_RESUBMIT:
             product = _change_product_status(
                 product,
                 c.PRODUCT_SUBMITTED,
@@ -401,7 +408,7 @@ def _edit_content(product, *, actor, request=None, summary, mutate):
             )
         log_action(
             actor=actor,
-            action='PRODUCT_UPDATED',
+            action='PRODUCT_EDITED_BY_STAFF' if staff else 'PRODUCT_UPDATED',
             target=product,
             after={'summary': summary, 'status': product.status},
             request=request,
@@ -409,7 +416,7 @@ def _edit_content(product, *, actor, request=None, summary, mutate):
         return product, value
 
 
-def update_product(product, *, actor, request=None, **fields):
+def update_product(product, *, actor, request=None, staff=False, **fields):
     unexpected = set(fields) - PRODUCT_CREATE_FIELDS
     if unexpected:
         raise ValidationError(f'Unsupported product fields: {sorted(unexpected)}.')
@@ -421,12 +428,12 @@ def update_product(product, *, actor, request=None, **fields):
         current.save()
 
     product, _ = _edit_content(
-        product, actor=actor, request=request, summary=sorted(fields), mutate=mutate
+        product, actor=actor, request=request, summary=sorted(fields), mutate=mutate, staff=staff
     )
     return product
 
 
-def save_variant(product, *, actor, request=None, variant=None, **fields):
+def save_variant(product, *, actor, request=None, variant=None, staff=False, **fields):
     """Create a variant when `variant` is None, otherwise update it. Returns the variant."""
     if variant is not None and variant.product_id != product.pk:
         raise ValidationError('That variant belongs to a different product.')
@@ -440,12 +447,13 @@ def save_variant(product, *, actor, request=None, variant=None, **fields):
         return target
 
     _product, saved = _edit_content(
-        product, actor=actor, request=request, summary=['variant:' + str(fields.get('sku', ''))], mutate=mutate
+        product, actor=actor, request=request, summary=['variant:' + str(fields.get('sku', ''))], mutate=mutate,
+        staff=staff
     )
     return saved
 
 
-def add_product_image(product, *, actor, file, alt_text, is_primary=False, sort_order=0, request=None):
+def add_product_image(product, *, actor, file, alt_text, is_primary=False, sort_order=0, request=None, staff=False):
     validate_product_image(file)
     is_primary_requested = is_primary
     if not (alt_text or '').strip():
@@ -470,12 +478,12 @@ def add_product_image(product, *, actor, file, alt_text, is_primary=False, sort_
         return image
 
     _product, image = _edit_content(
-        product, actor=actor, request=request, summary=['image:added'], mutate=mutate
+        product, actor=actor, request=request, summary=['image:added'], mutate=mutate, staff=staff
     )
     return image
 
 
-def remove_product_image(image, *, actor, request=None):
+def remove_product_image(image, *, actor, request=None, staff=False):
     """Delete a photo. If it was the primary one, the next photo becomes primary."""
     def mutate(current):
         photo = current.images.get(pk=image.pk)
@@ -490,11 +498,11 @@ def remove_product_image(image, *, actor, request=None):
         return None
 
     _product, _ = _edit_content(
-        image.product, actor=actor, request=request, summary=['image:removed'], mutate=mutate
+        image.product, actor=actor, request=request, summary=['image:removed'], mutate=mutate, staff=staff
     )
 
 
-def set_primary_image(image, *, actor, request=None):
+def set_primary_image(image, *, actor, request=None, staff=False):
     def mutate(current):
         current.images.filter(is_primary=True).exclude(pk=image.pk).update(is_primary=False)
         image.is_primary = True
@@ -502,7 +510,7 @@ def set_primary_image(image, *, actor, request=None):
         return image
 
     _product, updated = _edit_content(
-        image.product, actor=actor, request=request, summary=['image:primary'], mutate=mutate
+        image.product, actor=actor, request=request, summary=['image:primary'], mutate=mutate, staff=staff
     )
     return updated
 
@@ -522,6 +530,31 @@ def _assert_activatable(product):
         problems.append('Claims without a valid supporting document: ' + ', '.join(bad_claims) + '.')
     if problems:
         raise ValidationError(problems)
+
+
+def staff_set_category(product, category, *, actor, request=None):
+    """Team: put a product in another category, in any status. Unlike the review-time change, this does not need the
+    product to be submitted or the seller to be approved for the category."""
+    _require_moderator(actor)
+    if not category_is_visible(category):
+        raise ValidationError('That category is hidden.')
+    with transaction.atomic():
+        product = Product.objects.select_for_update().select_related('category').get(pk=product.pk)
+        if category.pk == product.category_id:
+            return product
+        before = product.category
+        product.category = category
+        product.save(update_fields=['category', 'updated_at'])
+        log_action(actor=actor, action='PRODUCT_CATEGORY_CHANGED', target=product, before={'category': before.name},
+                   after={'category': category.name}, note='Changed by the team while editing.', request=request)
+    return product
+
+
+def withdraw_product(product, *, actor, request=None):
+    """Seller: take a product back from review, to change it. It becomes a draft and is submitted again when ready."""
+    _require_owner(product, actor)
+    return _change_product_status(product, c.PRODUCT_DRAFT, actor=actor, note='Withdrawn by the seller to edit.',
+                                  request=request)
 
 
 def _require_moderator(actor):

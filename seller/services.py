@@ -464,19 +464,22 @@ def submit_category_for_review(seller_category, *, actor, request=None):
     return application
 
 
-def save_variant_with_stock(product, *, actor, variant=None, stock=None, request=None, **fields):
-    """Save a variant and, when `stock` is given, how many are on the shelf. One step for the seller."""
+def save_variant_with_stock(product, *, actor, variant=None, stock=None, request=None, staff=False, **fields):
+    """Save a variant and, when `stock` is given, how many are on the shelf. One step for the seller (or the team)."""
     with transaction.atomic():
-        saved = save_variant(product, actor=actor, variant=variant, request=request, **fields)
+        saved = save_variant(product, actor=actor, variant=variant, request=request, staff=staff, **fields)
         if stock is not None:
-            set_variant_stock(saved, actor=actor, quantity=stock, request=request)
+            set_variant_stock(saved, actor=actor, quantity=stock, request=request, staff=staff)
     return saved
 
 
-def set_variant_stock(variant, *, actor, quantity, request=None):
+def set_variant_stock(variant, *, actor, quantity, request=None, staff=False):
     """Set units on hand at the seller's default pick-up address. Cannot go below what is reserved for orders."""
     variant = ProductVariant.objects.select_related('product__seller').get(pk=variant.pk)
-    _require_seller(variant.product.seller, actor)
+    if staff:
+        _require_staff(actor)
+    else:
+        _require_seller(variant.product.seller, actor)
     quantity = int(quantity)
     if quantity < 0:
         raise ValidationError('Stock cannot be negative.')

@@ -23,7 +23,9 @@
       {% if editable %}
       {% if resubmits %}<p class="gf-muted">This product is {{ product.get_status_display|lower }}. Changing it sends it back for review.</p>{% endif %}
       <p><a class="gf-btn gf-btn--lime" href="{% url 'product_step' product.pk continue_step %}">{% if can_submit %}Continue editing{% else %}Edit this product{% endif %}</a></p>
-      {% else %}<p class="gf-muted">This product is {{ product.get_status_display|lower }} and cannot be edited now.</p>{% endif %}
+      {% elif can_withdraw %}<p>This product is with the Graam Factory team for review, so it is locked while they check it. To change something, take it back, edit it and submit it again.</p>
+        <form method="post" action="{% url 'product_withdraw' product.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--lime" type="submit">Withdraw to edit</button></form>
+      {% else %}<p class="gf-muted">This product is {{ product.get_status_display|lower }} and cannot be edited by you. Write to support@graamfactory.com if something needs to change, or add it again as a new product.</p>{% endif %}
     </section>
 
     <section class="gf-card gf-card--flush" aria-labelledby="v-heading">

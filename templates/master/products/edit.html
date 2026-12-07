@@ -1,0 +1,70 @@
+{% extends "master/base.html" %}
+{% load gf_ui %}
+{% block content %}
+{% include "ui/page_header.html" with eyebrow="Edit as the team" title=product.title subtitle="Change anything on this product, whatever its status. Saved at once; the status does not change, and each edit is written to the timeline." %}
+<p class="pw-banner">{{ product.seller.business_name|default:product.seller.user.email }} &middot; {% include "ui/status_chip.html" with status=product.status label=product.get_status_display %} &middot; <a class="gf-row-link" href="{% url 'product_detail' product.pk %}">Back to the product</a></p>
+
+<section class="gf-card" aria-labelledby="b-h">
+  <div class="gf-card-head"><h2 id="b-h">Basics</h2></div>
+  <form method="post" action="{% url 'product_edit_basics' product.pk %}" novalidate>{% csrf_token %}
+    {% if basics.non_field_errors %}<ul class="gf-errorlist">{% for e in basics.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    <div class="gf-grid gf-grid--two">{% for field in basics %}{% include "ui/form_field.html" with field=field %}{% endfor %}</div>
+    <button class="gf-btn gf-btn--lime" type="submit">Save basics</button>
+  </form>
+</section>
+
+<section class="gf-card" style="margin-top:16px;" aria-labelledby="d-h">
+  <div class="gf-card-head"><h2 id="d-h">Details</h2></div>
+  <form method="post" action="{% url 'product_edit_details' product.pk %}" novalidate>{% csrf_token %}
+    {% if details.non_field_errors %}<ul class="gf-errorlist">{% for e in details.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    {% for field in details %}{% include "ui/form_field.html" with field=field %}{% endfor %}
+    <button class="gf-btn gf-btn--lime" type="submit">Save details</button>
+  </form>
+</section>
+
+<section class="gf-card gf-card--flush" style="margin-top:16px;" aria-labelledby="v-h">
+  <div class="gf-card-head"><h2 id="v-h">Variants and stock</h2></div>
+  <div class="gf-table-wrap"><table class="gf-table"><caption class="sr-only">Variants</caption>
+    <thead><tr><th scope="col">Pack</th><th scope="col">SKU</th><th scope="col" class="gf-table-num">Price</th><th scope="col" class="gf-table-num">MRP</th><th scope="col" class="gf-table-num">In stock</th><th scope="col"><span class="sr-only">Edit</span></th></tr></thead>
+    <tbody>{% for item in variants %}<tr><td>{{ item.variant.label }}</td><td class="gf-mono">{{ item.variant.sku }}</td>
+      <td class="gf-table-num">{{ item.variant.price_paise|money }}</td><td class="gf-table-num">{{ item.variant.mrp_paise|money }}</td><td class="gf-table-num">{{ item.stock }}</td>
+      <td><button type="button" class="gf-btn gf-btn--small gf-btn--ghost" data-gf-dialog="dlg-variant-{{ item.variant.pk }}">Edit</button></td></tr>
+    {% empty %}<tr><td colspan="6" class="gf-muted">No variants yet.</td></tr>{% endfor %}</tbody></table></div>
+  <form method="post" action="{% url 'product_edit_variant' product.pk %}" style="padding:16px;" novalidate>{% csrf_token %}
+    <h3>Add a variant</h3>
+    {% if new_variant_form.non_field_errors %}<ul class="gf-errorlist">{% for e in new_variant_form.non_field_errors %}<li>{{ e }}</li>{% endfor %}</ul>{% endif %}
+    {% include "seller/products/_variant_fields.html" with form=new_variant_form %}
+    <button class="gf-btn gf-btn--lime" type="submit">Add variant</button>
+  </form>
+</section>
+
+<section class="gf-card" style="margin-top:16px;" aria-labelledby="p-h">
+  <div class="gf-card-head"><h2 id="p-h">Photos</h2><span class="gf-card-subtitle">JPEG, PNG or WebP, up to 5 MB each, at most 8.</span></div>
+  {% if images %}<ul class="pw-photos">
+    {% for image in images %}<li class="pw-photo{% if image.is_primary %} is-main{% endif %}">
+      <img src="{{ image.file.url }}" alt="{{ image.alt_text }}">
+      <p>{{ image.alt_text }}{% if image.is_primary %} <span class="gf-chip gf-chip--lime">Main</span>{% endif %}</p>
+      <div class="gf-btn-row">
+        {% if not image.is_primary %}<form class="gf-form-inline" method="post" action="{% url 'product_edit_image_primary' product.pk image.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--small gf-btn--ghost" type="submit">Make main</button></form>{% endif %}
+        <form class="gf-form-inline" method="post" action="{% url 'product_edit_image_remove' product.pk image.pk %}">{% csrf_token %}<button class="gf-btn gf-btn--small gf-btn--ink" type="submit">Remove</button></form>
+      </div></li>{% endfor %}</ul>
+  {% else %}<p class="gf-muted">No photos yet.</p>{% endif %}
+  <form method="post" action="{% url 'product_edit_image_add' product.pk %}" enctype="multipart/form-data" style="margin-top:16px;" novalidate>{% csrf_token %}
+    <h3>Add a photo</h3>
+    {% for field in image_form %}{% include "ui/form_field.html" with field=field %}{% endfor %}
+    <button class="gf-btn gf-btn--lime" type="submit">Upload photo</button>
+  </form>
+</section>
+{% endblock %}
+
+{% block dialogs %}
+{% for item in variants %}
+<dialog id="dlg-variant-{{ item.variant.pk }}" class="gf-dialog" aria-labelledby="dlg-variant-{{ item.variant.pk }}-t">
+  <form method="post" action="{% url 'product_edit_variant' product.pk %}" class="gf-dialog-body" novalidate>{% csrf_token %}
+    <h2 id="dlg-variant-{{ item.variant.pk }}-t">Edit {{ item.variant.label }}</h2>
+    {% include "seller/products/_variant_fields.html" with form=item.form %}
+    <div class="gf-dialog-actions"><button type="button" class="gf-btn gf-btn--ghost" data-gf-close>Cancel</button><button type="submit" class="gf-btn gf-btn--lime">Save</button></div>
+  </form>
+</dialog>
+{% endfor %}
+{% endblock %}
